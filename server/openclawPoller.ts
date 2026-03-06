@@ -12,8 +12,9 @@ const WORKSPACE_ROOT = path.resolve(process.cwd(), '..');
 const CRON_JOBS_PATH = path.join(process.env.HOME || '', '.openclaw', 'cron', 'jobs.json');
 const ACTIVE_WINDOW_MS = 45 * 60 * 1000;
 const RECENT_JOB_WINDOW_MS = 30 * 60 * 1000;
+const SUPPORTING_WORKSTREAM_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CONVERSATION_PRIORITY_BOOST_MS = 2 * 60 * 1000;
-const ACRONYMS = new Set(['ai', 'api', 'bq', 'ci', 'cicd', 'cto', 'dm', 'eod', 'etl', 'gcs', 'gpu', 'iam', 'ml', 'mvp', 'noc', 'ops', 'pnl', 'pr', 'qa', 'q1', 'q2', 'q3', 'q4', 'r&d', 'sdlc', 'sre', 'svm', 'tpm', 'ui', 'ux']);
+const ACRONYMS = new Set(['ai', 'api', 'bq', 'ci', 'cicd', 'cto', 'dm', 'eod', 'etl', 'gcs', 'gm', 'gpu', 'iam', 'ml', 'mvp', 'noc', 'ops', 'pnl', 'pr', 'qa', 'q1', 'q2', 'q3', 'q4', 'r&d', 'sdlc', 'sqlite', 'sre', 'svm', 'tpm', 'ui', 'ux']);
 const ROLE_PREFIXES = new Set(['vp', 'cvp', 'svp', 'director', 'manager']);
 
 export type StateCallback = (states: AgentState[]) => void;
@@ -85,42 +86,36 @@ async function readJson<T>(filePath: string): Promise<T | null> {
   }
 }
 
-async function loadLatestSession(agentId: string): Promise<LoadedSession | null> {
+function sessionPriority(now: number, key: string, meta: SessionMeta): number {
+  const updatedAt = meta.updatedAt ?? 0;
+  const recent = now - updatedAt <= ACTIVE_WINDOW_MS;
+  const provider = meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session';
+  const target = meta.lastTo ?? meta.deliveryContext?.to ?? meta.origin?.to ?? '';
+  const label = meta.label ?? meta.origin?.label ?? '';
+  const keyLower = key.toLowerCase();
+
+  if (meta.abortedLastRun) return recent ? 60 : 6;
+  if (keyLower.includes(':direct:') || (meta.chatType === 'direct' && target !== 'heartbeat')) return recent ? 50 : 5;
+  if (meta.chatType === 'channel' || provider === 'discord' || provider === 'slack' || provider === 'webchat') return recent ? 40 : 4;
+  if ((label || '').toLowerCase().startsWith('cron:')) return recent ? 30 : 3;
+  if (provider === 'heartbeat' || target === 'heartbeat') return recent ? 10 : 1;
+  return recent ? 20 : 2;
+}
+
+async function loadSessions(agentId: string): Promise<LoadedSession[]> {
   const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
   const sessions = await readJson<Record<string, SessionMeta>>(filePath);
-  if (!sessions) return null;
+  if (!sessions) return [];
 
   const now = Date.now();
-  function sessionPriority(key: string, meta: SessionMeta): number {
-    const updatedAt = meta.updatedAt ?? 0;
-    const recent = now - updatedAt <= ACTIVE_WINDOW_MS;
-    const provider = meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session';
-    const target = meta.lastTo ?? meta.deliveryContext?.to ?? meta.origin?.to ?? '';
-    const label = meta.label ?? meta.origin?.label ?? '';
-    const keyLower = key.toLowerCase();
-
-    if (meta.abortedLastRun) return recent ? 60 : 6;
-    if (keyLower.includes(':direct:') || (meta.chatType === 'direct' && target !== 'heartbeat')) return recent ? 50 : 5;
-    if (meta.chatType === 'channel' || provider === 'discord' || provider === 'slack' || provider === 'webchat') return recent ? 40 : 4;
-    if ((label || '').toLowerCase().startsWith('cron:')) return recent ? 30 : 3;
-    if (provider === 'heartbeat' || target === 'heartbeat') return recent ? 10 : 1;
-    return recent ? 20 : 2;
-  }
-
-  let latest: LoadedSession | null = null;
-  for (const [key, meta] of Object.entries(sessions)) {
-    if (!latest) {
-      latest = { key, meta };
-      continue;
-    }
-
-    const score = sessionPriority(key, meta);
-    const latestScore = sessionPriority(latest.key, latest.meta);
-    if (score > latestScore || (score === latestScore && (meta.updatedAt ?? 0) > (latest.meta.updatedAt ?? 0))) {
-      latest = { key, meta };
-    }
-  }
-  return latest;
+  return Object.entries(sessions)
+    .map(([key, meta]) => ({ key, meta }))
+    .sort((left, right) => {
+      const leftScore = sessionPriority(now, left.key, left.meta);
+      const rightScore = sessionPriority(now, right.key, right.meta);
+      if (leftScore !== rightScore) return rightScore - leftScore;
+      return (right.meta.updatedAt ?? 0) - (left.meta.updatedAt ?? 0);
+    });
 }
 
 async function loadRecentCronJobs(): Promise<Record<string, CronJob[]>> {
@@ -173,10 +168,21 @@ function normalizeTaskLabel(raw: string): string {
     .replace(/\bCi\b/g, 'CI')
     .replace(/\bCicd\b/g, 'CI/CD')
     .replace(/\bEtl\b/g, 'ETL')
+    .replace(/\bGm\b/g, 'GM')
     .replace(/\bPnl\b/g, 'PnL')
     .replace(/\bPr\b/g, 'PR')
+    .replace(/\bSqlite\b/g, 'SQLite')
+    .replace(/\bSQLITE\b/g, 'SQLite')
     .replace(/\bSre\b/g, 'SRE')
     .replace(/\bTpm\b/g, 'TPM');
+}
+
+function shortLeaderName(name: string): string {
+  if (name === 'F.R.I.D.A.Y.') return name;
+  const parts = name.split(' ').filter(Boolean);
+  if (parts.length === 0) return name;
+  if (/^(dr|mr|mrs|ms)$/i.test(parts[0].replace(/\./g, '')) && parts[1]) return parts[1];
+  return parts[0];
 }
 
 function isIgnorableCronJob(job: CronJob): boolean {
@@ -190,8 +196,11 @@ function isIgnorableCronJob(job: CronJob): boolean {
 function getAliasDisplayName(agent: AgentDef, alias: string): string | null {
   const normalized = alias.toLowerCase();
   if (!normalized) return null;
-  if (normalized === agent.id) return agent.name;
-  return agent.teamAliases?.[normalized] ?? null;
+  if (normalized === agent.id) return shortLeaderName(agent.name);
+  const local = agent.teamAliases?.[normalized];
+  if (local) return local;
+  const leader = AGENTS.find((candidate) => candidate.id === normalized);
+  return leader ? shortLeaderName(leader.name) : null;
 }
 
 function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
@@ -202,7 +211,7 @@ function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
   let remaining = [...parts];
   const directOwner = getAliasDisplayName(agent, remaining[0]);
   if (directOwner && remaining.length > 1) {
-    if (directOwner === agent.name) {
+    if (directOwner === shortLeaderName(agent.name)) {
       remaining = remaining.slice(1);
       if (ROLE_PREFIXES.has((remaining[0] ?? '').toLowerCase())) {
         remaining = remaining.slice(1);
@@ -250,6 +259,39 @@ function deriveCronActivities(agent: AgentDef, jobs: CronJob[]): WorkstreamActiv
       kind: inferWorkstreamKind(job),
       updatedAt: job.state?.lastRunAtMs ?? 0,
     });
+    if (activities.length >= 4) break;
+  }
+
+  return activities;
+}
+
+function deriveSessionWorkstreams(agent: AgentDef, sessions: LoadedSession[]): WorkstreamActivity[] {
+  const seen = new Set<string>();
+  const activities: WorkstreamActivity[] = [];
+  const now = Date.now();
+
+  for (const session of sessions) {
+    const updatedAt = session.meta.updatedAt ?? 0;
+    if (!updatedAt || now - updatedAt > SUPPORTING_WORKSTREAM_WINDOW_MS) continue;
+
+    const label = session.meta.label ?? session.meta.origin?.label ?? '';
+    if ((label || '').toLowerCase().startsWith('cron:')) {
+      const pretty = buildWorkstreamLabel(agent, label.replace(/^cron:/i, ''));
+      if (!pretty || seen.has(pretty)) continue;
+      seen.add(pretty);
+      activities.push({ label: pretty, kind: 'cron', updatedAt });
+      continue;
+    }
+
+    if (session.key.includes(':subagent:')) {
+      const provider = session.meta.origin?.provider ?? session.meta.deliveryContext?.channel ?? '';
+      if (!provider || provider === 'discord' || provider === 'webchat' || provider === 'heartbeat') continue;
+      const task = provider && provider !== 'webchat' ? `${normalizeTaskLabel(provider)} subagent turn` : 'Subagent turn';
+      if (seen.has(task)) continue;
+      seen.add(task);
+      activities.push({ label: task, kind: 'event', updatedAt });
+    }
+
     if (activities.length >= 4) break;
   }
 
@@ -394,10 +436,15 @@ async function buildStates(): Promise<AgentState[]> {
 
   return Promise.all(
     AGENTS.map(async (agent) => {
-      const sessionMeta = await loadLatestSession(agent.id);
-      const sessionActivity = deriveSessionActivity(agent, sessionMeta);
+      const sessions = await loadSessions(agent.id);
+      const sessionActivity = deriveSessionActivity(agent, sessions[0] ?? null);
       const cronActivities = deriveCronActivities(agent, cronByAgent[agent.id] ?? []);
-      return buildState(agent, sessionActivity, cronActivities);
+      const sessionWorkstreams = deriveSessionWorkstreams(agent, sessions);
+      const merged = [...sessionWorkstreams, ...cronActivities]
+        .sort((left, right) => right.updatedAt - left.updatedAt)
+        .filter((activity, index, list) => list.findIndex((candidate) => candidate.label === activity.label) === index)
+        .slice(0, 4);
+      return buildState(agent, sessionActivity, merged);
     }),
   );
 }

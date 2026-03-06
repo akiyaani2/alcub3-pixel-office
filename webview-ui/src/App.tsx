@@ -56,6 +56,9 @@ const MODE_PRIORITY: Record<WorkMode, number> = {
   idle: 5,
 }
 
+const PENTHOUSE_SURFACE_LIMIT = 4
+const PENTHOUSE_SURFACE_WINDOW_MS = 15 * 60 * 1000
+
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
     officeStateRef.current = new OfficeState()
@@ -178,6 +181,14 @@ function App() {
     return info
   }, [agentDefs, agentStates])
 
+  const stateByAgentId = useMemo(() => {
+    const map: Record<string, { lastSeen?: string }> = {}
+    agentStates.forEach((state) => {
+      map[state.id] = { lastSeen: state.lastSeen }
+    })
+    return map
+  }, [agentStates])
+
   const workModes = useMemo(() => {
     const modes: Record<number, WorkMode> = {}
     Object.entries(agentInfo).forEach(([numericId, info]) => {
@@ -189,18 +200,29 @@ function App() {
   const visibleAgentIds = useMemo(() => {
     const base = new Set(currentFloor.residentAgents)
     if (currentFloor.id === 'penthouse') {
-      for (const def of agentDefs) {
-        const numericId = numericIdByAgentId[def.id]
-        const mode = numericId ? workModes[numericId] : 'idle'
-        if (mode === 'conversation' || mode === 'event' || mode === 'blocked') {
-          base.add(def.id)
-        }
-      }
+      const surfaced = agentDefs
+        .map((def) => {
+          const numericId = numericIdByAgentId[def.id]
+          const mode = numericId ? workModes[numericId] : 'idle'
+          const lastSeen = stateByAgentId[def.id]?.lastSeen
+          return { id: def.id, mode, lastSeen: lastSeen ? Date.parse(lastSeen) : 0 }
+        })
+        .filter((candidate) => !currentFloor.residentAgents.includes(candidate.id))
+        .filter((candidate) => candidate.mode === 'conversation' || candidate.mode === 'event' || candidate.mode === 'blocked')
+        .filter((candidate) => candidate.lastSeen && Date.now() - candidate.lastSeen <= PENTHOUSE_SURFACE_WINDOW_MS)
+        .sort((left, right) => {
+          const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+          if (modeDelta !== 0) return modeDelta
+          return right.lastSeen - left.lastSeen
+        })
+        .slice(0, PENTHOUSE_SURFACE_LIMIT)
+
+      surfaced.forEach((candidate) => base.add(candidate.id))
     }
     return Array.from(base)
       .map((agentId) => numericIdByAgentId[agentId])
       .filter((numericId): numericId is number => typeof numericId === 'number')
-  }, [currentFloor, agentDefs, numericIdByAgentId, workModes])
+  }, [currentFloor, agentDefs, numericIdByAgentId, stateByAgentId, workModes])
 
   const visibleSignature = useMemo(
     () => `${currentFloor.id}:${visibleAgentIds.join('|')}`,
@@ -212,13 +234,23 @@ function App() {
     HQ_FLOORS.forEach((floor) => {
       const residentAgentIds = new Set(floor.residentAgents)
       if (floor.id === 'penthouse') {
-        agentDefs.forEach((def) => {
-          const numericId = numericIdByAgentId[def.id]
-          const mode = numericId ? workModes[numericId] : 'idle'
-          if (mode === 'conversation' || mode === 'event' || mode === 'blocked') {
-            residentAgentIds.add(def.id)
-          }
-        })
+        agentDefs
+          .map((def) => {
+            const numericId = numericIdByAgentId[def.id]
+            const mode = numericId ? workModes[numericId] : 'idle'
+            const lastSeen = stateByAgentId[def.id]?.lastSeen
+            return { id: def.id, mode, lastSeen: lastSeen ? Date.parse(lastSeen) : 0 }
+          })
+          .filter((candidate) => !floor.residentAgents.includes(candidate.id))
+          .filter((candidate) => candidate.mode === 'conversation' || candidate.mode === 'event' || candidate.mode === 'blocked')
+          .filter((candidate) => candidate.lastSeen && Date.now() - candidate.lastSeen <= PENTHOUSE_SURFACE_WINDOW_MS)
+          .sort((left, right) => {
+            const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+            if (modeDelta !== 0) return modeDelta
+            return right.lastSeen - left.lastSeen
+          })
+          .slice(0, PENTHOUSE_SURFACE_LIMIT)
+          .forEach((candidate) => residentAgentIds.add(candidate.id))
       }
 
       const residentNumericIds = Array.from(residentAgentIds)
@@ -231,7 +263,7 @@ function App() {
       stats[floor.id] = { residents: residentNumericIds.length, active }
     })
     return stats
-  }, [numericIdByAgentId, workModes])
+  }, [agentDefs, numericIdByAgentId, stateByAgentId, workModes])
 
   const allAgentSummaries = useMemo<AgentSummary[]>(() => {
     const summaries: AgentSummary[] = []
