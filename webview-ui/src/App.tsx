@@ -19,6 +19,9 @@ import { AgentModeBadges } from './components/AgentModeBadges.js'
 import { AgentLabels } from './components/AgentLabels.js'
 import { AgentHoverCard } from './components/AgentHoverCard.js'
 import { CommandHud } from './components/CommandHud.js'
+import { LeaderFocusPanel } from './components/LeaderFocusPanel.js'
+import { LeaderPods } from './components/LeaderPods.js'
+import { EscalationTrails } from './components/EscalationTrails.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
 import type { WorkMode } from './hq/types.js'
@@ -56,8 +59,8 @@ const MODE_PRIORITY: Record<WorkMode, number> = {
   idle: 5,
 }
 
-const PENTHOUSE_SURFACE_LIMIT = 4
-const PENTHOUSE_SURFACE_WINDOW_MS = 15 * 60 * 1000
+const PENTHOUSE_SURFACE_LIMIT = 6
+const PENTHOUSE_SURFACE_WINDOW_MS = 6 * 60 * 60 * 1000
 
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
@@ -433,10 +436,21 @@ function App() {
         panRef={editor.panRef}
       />
 
+      <EscalationTrails
+        officeState={officeState}
+        currentFloor={currentFloor}
+        visibleAgents={visibleAgentIds}
+        workModes={workModes}
+        containerRef={containerRef}
+        zoom={editor.zoom}
+        panRef={editor.panRef}
+      />
       <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} />
 
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
 
