@@ -1,12 +1,11 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { OfficeState } from './office/engine/officeState.js'
 import { OfficeCanvas } from './office/components/OfficeCanvas.js'
 import { ToolOverlay } from './office/components/ToolOverlay.js'
 import { EditorToolbar } from './office/editor/EditorToolbar.js'
 import { EditorState } from './office/editor/editorState.js'
-import { EditTool } from './office/types.js'
+import { EditTool, type OfficeLayout } from './office/types.js'
 import { isRotatable } from './office/layout/furnitureCatalog.js'
-import { vscode } from './vscodeApi.js'
 import { useExtensionMessages } from './hooks/useExtensionMessages.js'
 import { PULSE_ANIMATION_DURATION_SEC } from './constants.js'
 import { useEditorActions } from './hooks/useEditorActions.js'
@@ -14,16 +13,111 @@ import { useEditorKeyboard } from './hooks/useEditorKeyboard.js'
 import { ZoomControls } from './components/ZoomControls.js'
 import { BottomToolbar } from './components/BottomToolbar.js'
 import { DebugView } from './components/DebugView.js'
+import { FloorNavigator } from './components/FloorNavigator.js'
+import { RoomLabels } from './components/RoomLabels.js'
+import { AgentModeBadges } from './components/AgentModeBadges.js'
+import { AgentLabels } from './components/AgentLabels.js'
+import { AgentHoverCard } from './components/AgentHoverCard.js'
+import { CommandHud } from './components/CommandHud.js'
+import { LeaderFocusPanel } from './components/LeaderFocusPanel.js'
+import { LeaderPods } from './components/LeaderPods.js'
+import { EscalationTrails } from './components/EscalationTrails.js'
+import { AgentCommandConsole } from './components/AgentCommandConsole.js'
+import { SubagentLifecycleBeacons } from './components/SubagentLifecycleBeacons.js'
+import { pickFocusAgentId } from './components/focusAgent.js'
+import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
+import { deriveWorkMode } from './hq/workModes.js'
+import type { WorkMode } from './hq/types.js'
 
-// Game state lives outside React — updated imperatively by message handlers
 const officeStateRef = { current: null as OfficeState | null }
 const editorState = new EditorState()
+
+interface AgentInfo {
+  name: string
+  title: string
+  division: string
+  task?: string
+  status: string
+  mode: WorkMode
+  activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentSubagentFailedCount?: number
+  recentTimeoutCount?: number
+  teamMembers?: string[]
+}
+
+interface AgentSummary {
+  id: string
+  name: string
+  title: string
+  division: string
+  mode: WorkMode
+  task?: string
+  activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentSubagentFailedCount?: number
+  recentTimeoutCount?: number
+}
+
+const MODE_PRIORITY: Record<WorkMode, number> = {
+  blocked: 0,
+  conversation: 1,
+  event: 2,
+  cron: 3,
+  background: 4,
+  idle: 5,
+}
+
+const PENTHOUSE_SURFACE_LIMIT = 6
+const PENTHOUSE_SURFACE_WINDOW_MS = 6 * 60 * 60 * 1000
+
+function inferSupportingAgents(
+  activeWorkstreams: string[] | undefined,
+  teamMembers: string[] | undefined,
+): Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }> {
+  if (!activeWorkstreams || activeWorkstreams.length === 0 || !teamMembers || teamMembers.length === 0) {
+    return []
+  }
+
+  const derived: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }> = []
+  const seen = new Set<string>()
+
+  for (const workstream of activeWorkstreams) {
+    for (const member of teamMembers) {
+      if (workstream.startsWith(`${member} · `) || workstream.startsWith(`${member} `)) {
+        const task = workstream
+          .replace(new RegExp(`^${member}\\s*[· ]\\s*`), '')
+          .trim()
+        if (seen.has(member)) continue
+        seen.add(member)
+        derived.push({ name: member, task, kind: 'cron' })
+      }
+    }
+  }
+
+  return derived
+}
 
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
     officeStateRef.current = new OfficeState()
   }
   return officeStateRef.current
+}
+
+function cloneLayout(layout: OfficeLayout): OfficeLayout {
+  return {
+    version: layout.version,
+    cols: layout.cols,
+    rows: layout.rows,
+    tiles: [...layout.tiles],
+    tileColors: layout.tileColors?.map((color) => (color ? { ...color } : null)),
+    furniture: layout.furniture.map((item) => ({ ...item, color: item.color ? { ...item.color } : undefined })),
+  }
 }
 
 const actionBarBtnStyle: React.CSSProperties = {
@@ -44,72 +138,29 @@ const actionBarBtnDisabled: React.CSSProperties = {
 
 function EditActionBar({ editor, editorState: es }: { editor: ReturnType<typeof useEditorActions>; editorState: EditorState }) {
   const [showResetConfirm, setShowResetConfirm] = useState(false)
-
   const undoDisabled = es.undoStack.length === 0
   const redoDisabled = es.redoStack.length === 0
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 8,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 'var(--pixel-controls-z)',
-        display: 'flex',
-        gap: 4,
-        alignItems: 'center',
-        background: 'var(--pixel-bg)',
-        border: '2px solid var(--pixel-border)',
-        borderRadius: 0,
-        padding: '4px 8px',
-        boxShadow: 'var(--pixel-shadow)',
-      }}
-    >
-      <button
-        style={undoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
-        onClick={undoDisabled ? undefined : editor.handleUndo}
-        title="Undo (Ctrl+Z)"
-      >
-        Undo
-      </button>
-      <button
-        style={redoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
-        onClick={redoDisabled ? undefined : editor.handleRedo}
-        title="Redo (Ctrl+Y)"
-      >
-        Redo
-      </button>
-      <button
-        style={actionBarBtnStyle}
-        onClick={editor.handleSave}
-        title="Save layout"
-      >
-        Save
-      </button>
+    <div style={{
+      position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+      zIndex: 'var(--pixel-controls-z)', display: 'flex', gap: 4, alignItems: 'center',
+      background: 'var(--pixel-bg)', border: '2px solid var(--pixel-border)',
+      borderRadius: 0, padding: '4px 8px', boxShadow: 'var(--pixel-shadow)',
+    }}>
+      <button style={undoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
+        onClick={undoDisabled ? undefined : editor.handleUndo} title="Undo (Ctrl+Z)">Undo</button>
+      <button style={redoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
+        onClick={redoDisabled ? undefined : editor.handleRedo} title="Redo (Ctrl+Y)">Redo</button>
+      <button style={actionBarBtnStyle} onClick={editor.handleSave} title="Save layout">Save</button>
       {!showResetConfirm ? (
-        <button
-          style={actionBarBtnStyle}
-          onClick={() => setShowResetConfirm(true)}
-          title="Reset to last saved layout"
-        >
-          Reset
-        </button>
+        <button style={actionBarBtnStyle} onClick={() => setShowResetConfirm(true)} title="Reset to last saved">Reset</button>
       ) : (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <span style={{ fontSize: '22px', color: 'var(--pixel-reset-text)' }}>Reset?</span>
-          <button
-            style={{ ...actionBarBtnStyle, background: 'var(--pixel-danger-bg)', color: '#fff' }}
-            onClick={() => { setShowResetConfirm(false); editor.handleReset() }}
-          >
-            Yes
-          </button>
-          <button
-            style={actionBarBtnStyle}
-            onClick={() => setShowResetConfirm(false)}
-          >
-            No
-          </button>
+          <button style={{ ...actionBarBtnStyle, background: 'var(--pixel-danger-bg)', color: '#fff' }}
+            onClick={() => { setShowResetConfirm(false); editor.handleReset() }}>Yes</button>
+          <button style={actionBarBtnStyle} onClick={() => setShowResetConfirm(false)}>No</button>
         </div>
       )}
     </div>
@@ -118,52 +169,278 @@ function EditActionBar({ editor, editorState: es }: { editor: ReturnType<typeof 
 
 function App() {
   const editor = useEditorActions(getOfficeState, editorState)
-
   const isEditDirty = useCallback(() => editor.isEditMode && editor.isDirty, [editor.isEditMode, editor.isDirty])
+  const officeState = getOfficeState()
 
-  const { agents, selectedAgent, agentTools, agentStatuses, subagentTools, subagentCharacters, layoutReady, loadedAssets, workspaceFolders } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty)
+  const {
+    agents, selectedAgent, agentTools, agentStatuses,
+    subagentTools, subagentCharacters, layoutReady, loadedAssets,
+    workspaceFolders, agentDefs, agentStates, serverMeta,
+    opsSnapshot,
+  } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty)
 
   const [isDebugMode, setIsDebugMode] = useState(false)
-
+  const [currentFloorId, setCurrentFloorId] = useState(DEFAULT_FLOOR_ID)
+  const [sceneTick, setSceneTick] = useState(0)
   const handleToggleDebugMode = useCallback(() => setIsDebugMode((prev) => !prev), [])
-
-  const handleSelectAgent = useCallback((id: number) => {
-    vscode.postMessage({ type: 'focusAgent', id })
-  }, [])
 
   const containerRef = useRef<HTMLDivElement>(null)
 
   const [editorTickForKeyboard, setEditorTickForKeyboard] = useState(0)
   useEditorKeyboard(
-    editor.isEditMode,
-    editorState,
-    editor.handleDeleteSelected,
-    editor.handleRotateSelected,
-    editor.handleToggleState,
-    editor.handleUndo,
-    editor.handleRedo,
+    editor.isEditMode, editorState,
+    editor.handleDeleteSelected, editor.handleRotateSelected,
+    editor.handleToggleState, editor.handleUndo, editor.handleRedo,
     useCallback(() => setEditorTickForKeyboard((n) => n + 1), []),
     editor.handleToggleEditMode,
   )
 
-  const handleCloseAgent = useCallback((id: number) => {
-    vscode.postMessage({ type: 'closeAgent', id })
-  }, [])
+  const currentFloor = useMemo(() => getFloorById(currentFloorId), [currentFloorId])
+
+  const numericIdByAgentId = useMemo(() => {
+    const map: Record<string, number> = {}
+    agentDefs.forEach((def, index) => {
+      map[def.id] = index + 1
+    })
+    return map
+  }, [agentDefs])
+
+  const agentInfo = useMemo(() => {
+    const info: Record<number, AgentInfo> = {}
+    agentDefs.forEach((def, index) => {
+      const numericId = index + 1
+      const state = agentStates.find((candidate) => candidate.id === def.id)
+      const mode = deriveWorkMode(state ?? { id: def.id, status: 'idle', model: def.model })
+      const supportingAgents = (state?.supportingAgents && state.supportingAgents.length > 0)
+        ? state.supportingAgents
+        : inferSupportingAgents(state?.activeWorkstreams, def.teamMembers)
+      const ops = opsSnapshot?.byAgent?.[def.id]
+      info[numericId] = {
+        name: def.name,
+        title: def.title,
+        division: def.division,
+        task: state?.currentTask,
+        status: state?.status ?? 'idle',
+        mode,
+        activeWorkstreams: state?.activeWorkstreams,
+        supportingAgents,
+        pendingInboxCount: ops?.pendingInboxCount ?? 0,
+        recentSubagentCount: ops?.recentSubagentCount ?? 0,
+        recentSubagentFailedCount: ops?.recentSubagentFailedCount ?? 0,
+        recentTimeoutCount: ops?.recentTimeoutCount ?? 0,
+        teamMembers: def.teamMembers,
+      }
+    })
+    return info
+  }, [agentDefs, agentStates, opsSnapshot])
+
+  const stateByAgentId = useMemo(() => {
+    const map: Record<string, { lastSeen?: string }> = {}
+    agentStates.forEach((state) => {
+      map[state.id] = { lastSeen: state.lastSeen }
+    })
+    return map
+  }, [agentStates])
+
+  const workModes = useMemo(() => {
+    const modes: Record<number, WorkMode> = {}
+    Object.entries(agentInfo).forEach(([numericId, info]) => {
+      modes[Number(numericId)] = info.mode
+    })
+    return modes
+  }, [agentInfo])
+
+  const visibleAgentIds = useMemo(() => {
+    const base = new Set(currentFloor.residentAgents)
+    if (currentFloor.id === 'penthouse') {
+      const surfaced = agentDefs
+        .map((def) => {
+          const numericId = numericIdByAgentId[def.id]
+          const mode = numericId ? workModes[numericId] : 'idle'
+          const lastSeen = stateByAgentId[def.id]?.lastSeen
+          return { id: def.id, mode, lastSeen: lastSeen ? Date.parse(lastSeen) : 0 }
+        })
+        .filter((candidate) => !currentFloor.residentAgents.includes(candidate.id))
+        .filter((candidate) => candidate.mode === 'conversation' || candidate.mode === 'event' || candidate.mode === 'blocked')
+        .filter((candidate) => candidate.lastSeen && Date.now() - candidate.lastSeen <= PENTHOUSE_SURFACE_WINDOW_MS)
+        .sort((left, right) => {
+          const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+          if (modeDelta !== 0) return modeDelta
+          return right.lastSeen - left.lastSeen
+        })
+        .slice(0, PENTHOUSE_SURFACE_LIMIT)
+
+      surfaced.forEach((candidate) => base.add(candidate.id))
+    }
+    return Array.from(base)
+      .map((agentId) => numericIdByAgentId[agentId])
+      .filter((numericId): numericId is number => typeof numericId === 'number')
+  }, [currentFloor, agentDefs, numericIdByAgentId, stateByAgentId, workModes])
+
+  const visibleSignature = useMemo(
+    () => `${currentFloor.id}:${visibleAgentIds.join('|')}`,
+    [currentFloor.id, visibleAgentIds],
+  )
+
+  const floorStats = useMemo(() => {
+    const stats: Record<string, { residents: number; active: number }> = {}
+    HQ_FLOORS.forEach((floor) => {
+      const residentAgentIds = new Set(floor.residentAgents)
+      if (floor.id === 'penthouse') {
+        agentDefs
+          .map((def) => {
+            const numericId = numericIdByAgentId[def.id]
+            const mode = numericId ? workModes[numericId] : 'idle'
+            const lastSeen = stateByAgentId[def.id]?.lastSeen
+            return { id: def.id, mode, lastSeen: lastSeen ? Date.parse(lastSeen) : 0 }
+          })
+          .filter((candidate) => !floor.residentAgents.includes(candidate.id))
+          .filter((candidate) => candidate.mode === 'conversation' || candidate.mode === 'event' || candidate.mode === 'blocked')
+          .filter((candidate) => candidate.lastSeen && Date.now() - candidate.lastSeen <= PENTHOUSE_SURFACE_WINDOW_MS)
+          .sort((left, right) => {
+            const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+            if (modeDelta !== 0) return modeDelta
+            return right.lastSeen - left.lastSeen
+          })
+          .slice(0, PENTHOUSE_SURFACE_LIMIT)
+          .forEach((candidate) => residentAgentIds.add(candidate.id))
+      }
+
+      const residentNumericIds = Array.from(residentAgentIds)
+        .map((agentId) => numericIdByAgentId[agentId])
+        .filter((numericId): numericId is number => typeof numericId === 'number')
+      const active = residentNumericIds.reduce((count, numericId) => {
+        const mode = workModes[numericId]
+        return count + (mode && mode !== 'idle' ? 1 : 0)
+      }, 0)
+      stats[floor.id] = { residents: residentNumericIds.length, active }
+    })
+    return stats
+  }, [agentDefs, numericIdByAgentId, stateByAgentId, workModes])
+
+  const allAgentSummaries = useMemo<AgentSummary[]>(() => {
+    const summaries: AgentSummary[] = []
+    agentDefs.forEach((def, index) => {
+      const numericId = index + 1
+      const info = agentInfo[numericId]
+      if (!info) return
+      summaries.push({
+        id: def.id,
+        name: info.name,
+        title: info.title,
+        division: info.division,
+        mode: info.mode,
+        task: info.task,
+        activeWorkstreams: info.activeWorkstreams,
+        supportingAgents: info.supportingAgents,
+        pendingInboxCount: info.pendingInboxCount,
+        recentSubagentCount: info.recentSubagentCount,
+        recentSubagentFailedCount: info.recentSubagentFailedCount,
+        recentTimeoutCount: info.recentTimeoutCount,
+      })
+    })
+    return summaries
+  }, [agentDefs, agentInfo])
+
+  const activeAgents = useMemo<AgentSummary[]>(() => {
+    return [...allAgentSummaries]
+      .filter((agent) => agent.mode !== 'idle' || (agent.activeWorkstreams && agent.activeWorkstreams.length > 0))
+      .sort((left, right) => {
+        const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+        if (modeDelta !== 0) return modeDelta
+        return left.name.localeCompare(right.name)
+      })
+  }, [allAgentSummaries])
+
+  const floorAgents = useMemo<AgentSummary[]>(() => {
+    const summaries: AgentSummary[] = []
+    visibleAgentIds.forEach((numericId) => {
+      const def = agentDefs[numericId - 1]
+      const info = agentInfo[numericId]
+      if (!def || !info) return
+      summaries.push({
+        id: def.id,
+        name: info.name,
+        title: info.title,
+        division: info.division,
+        mode: info.mode,
+        task: info.task,
+        activeWorkstreams: info.activeWorkstreams,
+        supportingAgents: info.supportingAgents,
+        pendingInboxCount: info.pendingInboxCount,
+        recentSubagentCount: info.recentSubagentCount,
+        recentSubagentFailedCount: info.recentSubagentFailedCount,
+        recentTimeoutCount: info.recentTimeoutCount,
+      })
+    })
+    return summaries.sort((left, right) => {
+      const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+      if (modeDelta !== 0) return modeDelta
+      return left.name.localeCompare(right.name)
+    })
+  }, [visibleAgentIds, agentDefs, agentInfo])
+
+  const focusAgentId = useMemo(
+    () => pickFocusAgentId(officeState, agentInfo, visibleAgentIds),
+    [officeState, agentInfo, visibleAgentIds],
+  )
+
+  const handoffTargets = useMemo(() => {
+    if (!focusAgentId) return {}
+    const info = agentInfo[focusAgentId]
+    if (!info?.supportingAgents || info.supportingAgents.length === 0) return {}
+    const counts: Record<string, number> = {}
+    for (const support of info.supportingAgents) {
+      const def = agentDefs.find((candidate) => {
+        if (candidate.name === support.name) return true
+        return (candidate.teamMembers ?? []).includes(support.name)
+      })
+      if (!def) continue
+      const floor = HQ_FLOORS.find((candidate) => candidate.residentAgents.includes(def.id))
+      if (!floor || floor.id === currentFloor.id) continue
+      counts[floor.id] = (counts[floor.id] ?? 0) + 1
+    }
+    return counts
+  }, [focusAgentId, agentInfo, agentDefs, currentFloor.id])
+
+  const handoffTargetList = useMemo(() => {
+    return Object.entries(handoffTargets)
+      .map(([floorId, count]) => ({ floor: getFloorById(floorId).title, count }))
+      .sort((left, right) => right.count - left.count)
+  }, [handoffTargets])
+
+  useEffect(() => {
+    if (!layoutReady || agentDefs.length === 0) return
+
+    const nextLayout = cloneLayout(currentFloor.layout)
+    officeState.rebuildFromLayout(nextLayout)
+    editor.setLastSavedLayout(nextLayout)
+    officeState.loadRoster(
+      visibleAgentIds.map((numericId) => {
+        const def = agentDefs[numericId - 1]
+        return {
+          id: numericId,
+          preferredSeatId: def ? currentFloor.seatAssignments[def.id] : undefined,
+          folderName: def?.division,
+        }
+      }),
+    )
+    setSceneTick((tick) => tick + 1)
+  }, [layoutReady, visibleSignature, currentFloor, officeState, agentDefs, visibleAgentIds, editor])
 
   const handleClick = useCallback((agentId: number) => {
-    // If clicked agent is a sub-agent, focus the parent's terminal instead
-    const os = getOfficeState()
-    const meta = os.subagentMeta.get(agentId)
+    const meta = officeState.subagentMeta.get(agentId)
     const focusId = meta ? meta.parentAgentId : agentId
-    vscode.postMessage({ type: 'focusAgent', id: focusId })
+    const def = agentDefs.find((_, i) => i + 1 === focusId)
+    if (def) {
+      console.log(`[Click] ${def.name} (${def.title})`)
+    }
+  }, [agentDefs, officeState])
+
+  const handleCloseAgent = useCallback((_id: number) => {
+    // No-op in standalone mode — agents are persistent
   }, [])
 
-  const officeState = getOfficeState()
-
-  // Force dependency on editorTickForKeyboard to propagate keyboard-triggered re-renders
-  void editorTickForKeyboard
-
-  // Show "Press R to rotate" hint when a rotatable item is selected or being placed
   const showRotateHint = editor.isEditMode && (() => {
     if (editorState.selectedFurnitureUid) {
       const item = officeState.getLayout().furniture.find((f) => f.uid === editorState.selectedFurnitureUid)
@@ -175,23 +452,72 @@ function App() {
     return false
   })()
 
+  const onlineCount = agentStates.filter((agent) => agent.status !== 'offline').length
+  const modeSummary = useMemo(() => {
+    const counts: Record<WorkMode, number> = {
+      conversation: 0,
+      cron: 0,
+      event: 0,
+      background: 0,
+      idle: 0,
+      blocked: 0,
+    }
+    Object.values(workModes).forEach((mode) => { counts[mode] += 1 })
+    return counts
+  }, [workModes])
+
+  void editorTickForKeyboard
+  void sceneTick
+
   if (!layoutReady) {
     return (
-      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--vscode-foreground)' }}>
-        Loading...
+      <div style={{
+        width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        background: '#1e1e2e', color: '#cdd6f4', fontFamily: 'monospace',
+      }}>
+        <div style={{ fontSize: '32px', marginBottom: 16 }}>🏢</div>
+        <div style={{ fontSize: '16px' }}>Loading ALCUB3 Pixel Office...</div>
+        <div style={{ fontSize: '12px', color: '#6c7086', marginTop: 8 }}>
+          Connecting to OpenClaw gateway...
+        </div>
       </div>
     )
   }
 
   return (
-    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', background: 'radial-gradient(circle at top, rgba(68,96,148,0.18), transparent 40%), #050912' }}>
       <style>{`
         @keyframes pixel-agents-pulse {
           0%, 100% { opacity: 1; }
           50% { opacity: 0.3; }
         }
+        @keyframes pixel-office-trail-flow {
+          from { stroke-dashoffset: 0; opacity: 0.28; }
+          to { stroke-dashoffset: -24; opacity: 0.58; }
+        }
+        @keyframes pixel-office-beacon {
+          0%, 100% { transform: scale(1); opacity: 0.9; }
+          50% { transform: scale(1.45); opacity: 0.45; }
+        }
         .pixel-agents-pulse { animation: pixel-agents-pulse ${PULSE_ANIMATION_DURATION_SEC}s ease-in-out infinite; }
+        .pixel-office-trail-flow { animation: pixel-office-trail-flow 1.8s linear infinite; }
+        .pixel-office-beacon { animation: pixel-office-beacon 1.6s ease-in-out infinite; transform-origin: center; }
       `}</style>
+
+      <CommandHud
+        currentFloor={currentFloor}
+        onlineCount={onlineCount}
+        totalAgents={agentDefs.length}
+        modeSummary={modeSummary}
+        floorAgents={floorAgents}
+        activeAgents={activeAgents}
+        serverMeta={serverMeta}
+        currentOrigin={window.location.origin}
+        opsSnapshot={opsSnapshot}
+      />
+
+      <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} handoffTargets={handoffTargets} />
 
       <OfficeCanvas
         officeState={officeState}
@@ -210,18 +536,31 @@ function App() {
         panRef={editor.panRef}
       />
 
+      <EscalationTrails
+        officeState={officeState}
+        currentFloor={currentFloor}
+        visibleAgents={visibleAgentIds}
+        workModes={workModes}
+        containerRef={containerRef}
+        zoom={editor.zoom}
+        panRef={editor.panRef}
+      />
+      <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} handoffTargets={handoffTargetList} />
+      <AgentCommandConsole officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} />
+
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
 
-      {/* Vignette overlay */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'var(--pixel-vignette)',
-          pointerEvents: 'none',
-          zIndex: 40,
-        }}
-      />
+      <div style={{
+        position: 'absolute', inset: 0,
+        background: 'var(--pixel-vignette)',
+        pointerEvents: 'none', zIndex: 40,
+      }} />
 
       <BottomToolbar
         isEditMode={editor.isEditMode}
@@ -230,6 +569,7 @@ function App() {
         isDebugMode={isDebugMode}
         onToggleDebugMode={handleToggleDebugMode}
         workspaceFolders={workspaceFolders}
+        serverMeta={serverMeta}
       />
 
       {editor.isEditMode && editor.isDirty && (
@@ -237,30 +577,19 @@ function App() {
       )}
 
       {showRotateHint && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 8,
-            left: '50%',
-            transform: editor.isDirty ? 'translateX(calc(-50% + 100px))' : 'translateX(-50%)',
-            zIndex: 49,
-            background: 'var(--pixel-hint-bg)',
-            color: '#fff',
-            fontSize: '20px',
-            padding: '3px 8px',
-            borderRadius: 0,
-            border: '2px solid var(--pixel-accent)',
-            boxShadow: 'var(--pixel-shadow)',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <div style={{
+          position: 'absolute', top: 8, left: '50%',
+          transform: editor.isDirty ? 'translateX(calc(-50% + 100px))' : 'translateX(-50%)',
+          zIndex: 49, background: 'var(--pixel-hint-bg)', color: '#fff',
+          fontSize: '20px', padding: '3px 8px', borderRadius: 0,
+          border: '2px solid var(--pixel-accent)', boxShadow: 'var(--pixel-shadow)',
+          pointerEvents: 'none', whiteSpace: 'nowrap',
+        }}>
           Press <b>R</b> to rotate
         </div>
       )}
 
       {editor.isEditMode && (() => {
-        // Compute selected furniture color from current layout
         const selUid = editorState.selectedFurnitureUid
         const selColor = selUid
           ? officeState.getLayout().furniture.find((f) => f.uid === selUid)?.color ?? null
@@ -287,7 +616,7 @@ function App() {
 
       <ToolOverlay
         officeState={officeState}
-        agents={agents}
+        agents={visibleAgentIds}
         agentTools={agentTools}
         subagentCharacters={subagentCharacters}
         containerRef={containerRef}
@@ -303,7 +632,7 @@ function App() {
           agentTools={agentTools}
           agentStatuses={agentStatuses}
           subagentTools={subagentTools}
-          onSelectAgent={handleSelectAgent}
+          onSelectAgent={() => {}}
         />
       )}
     </div>
