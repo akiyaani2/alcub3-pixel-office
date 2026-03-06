@@ -59,6 +59,7 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
   const offsetY = Math.floor((rect.height * dpr - mapH) / 2) + Math.round(panRef.current.y)
   const left = (offsetX + character.x * zoom) / dpr + 18
   const top = (offsetY + (character.y - 20) * zoom) / dpr - 10
+  const stationLabel = character.destinationLabel
 
   return (
     <div
@@ -78,6 +79,11 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
       <div style={{ fontSize: 20, color: '#f4f8ff' }}>{info.name}</div>
       <div style={{ fontSize: 16, color: '#b6c6df', marginTop: 2 }}>{info.title}</div>
       <div style={{ fontSize: 14, color: '#7fe1ff', marginTop: 6 }}>{info.division}</div>
+      {stationLabel && (
+        <div style={{ fontSize: 12, color: '#f6c463', marginTop: 6 }}>
+          Station · {stationLabel}
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
         <span style={{
           padding: '2px 6px',

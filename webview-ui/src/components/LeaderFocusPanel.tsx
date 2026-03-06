@@ -62,6 +62,7 @@ export function LeaderFocusPanel({
 
   const info = agentInfo[activeId]
   if (!info) return null
+  const stationLabel = officeState.characters.get(activeId)?.destinationLabel
 
   if (collapsed) {
     return (
@@ -127,6 +128,11 @@ export function LeaderFocusPanel({
       <div style={{ marginTop: 4, fontSize: 20, color: '#f5f8ff' }}>{info.name}</div>
       <div style={{ fontSize: 14, color: '#b7c6de', marginTop: 2 }}>{info.title}</div>
       <div style={{ fontSize: 13, color: '#7fe1ff', marginTop: 6 }}>{info.division}</div>
+      {stationLabel && (
+        <div style={{ fontSize: 12, color: '#f6c463', marginTop: 6 }}>
+          Station · {stationLabel}
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
         <span style={{

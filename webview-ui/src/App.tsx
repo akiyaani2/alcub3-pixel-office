@@ -25,6 +25,7 @@ import { EscalationTrails } from './components/EscalationTrails.js'
 import { AgentCommandConsole } from './components/AgentCommandConsole.js'
 import { SubagentLifecycleBeacons } from './components/SubagentLifecycleBeacons.js'
 import { ActivityZoneMarkers } from './components/ActivityZoneMarkers.js'
+import { ObjectInteractionMarkers } from './components/ObjectInteractionMarkers.js'
 import { pickFocusAgentId } from './components/focusAgent.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
@@ -563,6 +564,16 @@ function App() {
       .sort((left, right) => right.count - left.count)
   }, [handoffTargets])
 
+  const travelRoutes = useMemo(() => {
+    return Object.entries(handoffTargets)
+      .map(([floorId, count]) => ({
+        from: currentFloor.title,
+        to: getFloorById(floorId).title,
+        count,
+      }))
+      .sort((left, right) => right.count - left.count)
+  }, [handoffTargets, currentFloor.title])
+
   const currentZoneAssignments = useMemo(() => {
     const counts: Record<string, number> = {}
     visibleAgentIds.forEach((numericId) => {
@@ -716,7 +727,14 @@ function App() {
         onToggleRenderMode={toggleRenderMode}
       />
 
-      <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} handoffTargets={handoffTargets} />
+      <FloorNavigator
+        floors={HQ_FLOORS}
+        currentFloorId={currentFloorId}
+        onSelectFloor={setCurrentFloorId}
+        floorStats={floorStats}
+        handoffTargets={handoffTargets}
+        travelRoutes={travelRoutes}
+      />
 
       <div style={worldStyle}>
         <OfficeCanvas
@@ -754,6 +772,15 @@ function App() {
           zoom={editor.zoom}
           panRef={editor.panRef}
         />
+        {uiPrefs.renderMode === 'sim' && (
+          <ObjectInteractionMarkers
+            officeState={officeState}
+            visibleAgents={visibleAgentIds}
+            containerRef={containerRef}
+            zoom={editor.zoom}
+            panRef={editor.panRef}
+          />
+        )}
         <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
         <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
         <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />

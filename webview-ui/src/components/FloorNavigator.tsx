@@ -6,9 +6,17 @@ interface FloorNavigatorProps {
   onSelectFloor: (floorId: string) => void
   floorStats?: Record<string, { residents: number; active: number }>
   handoffTargets?: Record<string, number>
+  travelRoutes?: Array<{ from: string; to: string; count: number }>
 }
 
-export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorStats = {}, handoffTargets = {} }: FloorNavigatorProps) {
+export function FloorNavigator({
+  floors,
+  currentFloorId,
+  onSelectFloor,
+  floorStats = {},
+  handoffTargets = {},
+  travelRoutes = [],
+}: FloorNavigatorProps) {
   return (
     <div style={{
       position: 'absolute',
@@ -26,6 +34,28 @@ export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorSta
       backdropFilter: 'blur(10px)',
     }}>
       <div style={{ fontSize: 20, color: '#d8e6ff', marginBottom: 2 }}>Tower Index</div>
+      {travelRoutes.length > 0 && (
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          marginBottom: 6,
+          padding: 8,
+          background: 'rgba(255,255,255,0.04)',
+          border: '1px solid rgba(97,211,255,0.22)',
+        }}>
+          <div style={{ fontSize: 12, color: '#8fcff5', letterSpacing: 0.3 }}>Transit Queue</div>
+          {travelRoutes.slice(0, 4).map((route) => (
+            <div
+              key={`${route.from}:${route.to}`}
+              style={{ fontSize: 11, color: '#e8f3ff', display: 'flex', justifyContent: 'space-between', gap: 8 }}
+            >
+              <span>{route.from} → {route.to}</span>
+              <span style={{ color: '#7fe1ff' }}>{route.count}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {floors.map((floor) => {
         const active = floor.id === currentFloorId
         const stats = floorStats[floor.id] || { residents: floor.residentAgents.length, active: 0 }
