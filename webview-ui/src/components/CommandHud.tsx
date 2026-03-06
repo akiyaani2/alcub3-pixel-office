@@ -1,0 +1,146 @@
+import type { CSSProperties } from 'react'
+import type { ServerMeta } from '../hooks/useExtensionMessages.js'
+import type { FloorDefinition, WorkMode } from '../hq/types.js'
+import { modeColor, modeLabel } from '../hq/workModes.js'
+
+interface AgentSummary {
+  id: string
+  name: string
+  title: string
+  division: string
+  mode: WorkMode
+  task?: string
+}
+
+interface CommandHudProps {
+  currentFloor: FloorDefinition
+  onlineCount: number
+  totalAgents: number
+  modeSummary: Record<WorkMode, number>
+  activeAgents: AgentSummary[]
+  serverMeta?: ServerMeta
+  currentOrigin: string
+}
+
+function actionButtonStyle(accent: string): CSSProperties {
+  return {
+    padding: '6px 10px',
+    fontSize: 14,
+    color: '#eef4ff',
+    background: 'rgba(255,255,255,0.06)',
+    border: `1px solid ${accent}`,
+    cursor: 'pointer',
+  }
+}
+
+function openExternal(url: string): void {
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export function CommandHud({
+  currentFloor,
+  onlineCount,
+  totalAgents,
+  modeSummary,
+  activeAgents,
+  serverMeta,
+  currentOrigin,
+}: CommandHudProps) {
+  const publicUrl = serverMeta?.publicUrl || 'https://pixel-office.alcub3.com'
+  const localUrl = serverMeta?.localUrl
+  const primaryOrigin = currentOrigin.replace(/\/$/, '')
+  const publicOrigin = publicUrl.replace(/\/$/, '')
+  const localOrigin = localUrl?.replace(/\/$/, '')
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: 10,
+        left: 12,
+        zIndex: 60,
+        width: 500,
+        background: 'rgba(6, 10, 18, 0.9)',
+        border: '1px solid rgba(129, 159, 214, 0.4)',
+        boxShadow: '0 18px 48px rgba(0, 0, 0, 0.42)',
+        padding: 14,
+        backdropFilter: 'blur(14px)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+        <span style={{ color: '#f6c463', fontWeight: 700, fontSize: 24 }}>ALCUB3</span>
+        <span style={{ color: '#dfe9fb', fontSize: 20 }}>Pixel Office</span>
+        <span style={{ marginLeft: 'auto', color: '#91a9d2', fontSize: 14 }}>
+          {onlineCount}/{totalAgents} online
+        </span>
+      </div>
+
+      <div style={{ marginTop: 6, fontSize: 24, color: currentFloor.accent }}>{currentFloor.title}</div>
+      <div style={{ marginTop: 4, fontSize: 14, color: 'rgba(217, 229, 248, 0.78)', lineHeight: 1.4 }}>
+        {currentFloor.subtitle}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6, marginTop: 10 }}>
+        {(['conversation', 'cron', 'event', 'background', 'blocked'] as WorkMode[]).map((mode) => (
+          <div
+            key={mode}
+            style={{
+              padding: '5px 6px',
+              background: 'rgba(255,255,255,0.04)',
+              border: `1px solid ${modeColor(mode)}`,
+              color: '#ecf4ff',
+            }}
+          >
+            <div style={{ fontSize: 11, color: modeColor(mode) }}>{modeLabel(mode)}</div>
+            <div style={{ fontSize: 18 }}>{modeSummary[mode]}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        {primaryOrigin !== publicOrigin && (
+          <button type="button" style={actionButtonStyle('#61d3ff')} onClick={() => openExternal(publicUrl)}>
+            Open Live
+          </button>
+        )}
+        {localUrl && localOrigin && primaryOrigin !== localOrigin && (
+          <button type="button" style={actionButtonStyle('#7fe3b2')} onClick={() => openExternal(localUrl)}>
+            Open Local
+          </button>
+        )}
+        <div style={{ padding: '6px 10px', fontSize: 13, color: '#9ab2d9', border: '1px solid rgba(255,255,255,0.08)' }}>
+          {publicUrl}
+        </div>
+      </div>
+
+      <div style={{ marginTop: 12, fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2 }}>
+        Active Workstream
+      </div>
+      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {activeAgents.length > 0 ? activeAgents.slice(0, 5).map((agent) => (
+          <div
+            key={agent.id}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '92px 1fr',
+              gap: 8,
+              padding: '6px 8px',
+              background: 'rgba(255,255,255,0.04)',
+              borderLeft: `3px solid ${modeColor(agent.mode)}`,
+            }}
+          >
+            <div style={{ fontSize: 11, color: modeColor(agent.mode) }}>{modeLabel(agent.mode)}</div>
+            <div>
+              <div style={{ fontSize: 14, color: '#f3f7ff' }}>{agent.name} <span style={{ color: '#94a7c9' }}>· {agent.division}</span></div>
+              <div style={{ fontSize: 12, color: '#b7c6de', marginTop: 2 }}>{agent.task || agent.title}</div>
+            </div>
+          </div>
+        )) : (
+          <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
+            No escalated work on this floor. Agents are holding their assigned stations.
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

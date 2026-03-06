@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react'
+import type { RefObject } from 'react'
+import type { OfficeState } from '../office/engine/officeState.js'
+import { TILE_SIZE } from '../office/types.js'
+import type { WorkMode } from '../hq/types.js'
+import { modeColor, modeLabel } from '../hq/workModes.js'
+
+interface AgentInfo {
+  name: string
+  title: string
+  division: string
+  task?: string
+  status: string
+  mode: WorkMode
+}
+
+interface AgentHoverCardProps {
+  officeState: OfficeState
+  agentInfo: Record<number, AgentInfo>
+  containerRef: RefObject<HTMLDivElement | null>
+  zoom: number
+  panRef: RefObject<{ x: number; y: number }>
+}
+
+export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, panRef }: AgentHoverCardProps) {
+  const [, forceTick] = useState(0)
+
+  useEffect(() => {
+    let rafId = 0
+    const tick = () => {
+      forceTick((n) => n + 1)
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [])
+
+  const activeId = officeState.hoveredAgentId ?? officeState.selectedAgentId
+  if (!activeId) return null
+
+  const character = officeState.characters.get(activeId)
+  const info = agentInfo[activeId]
+  const el = containerRef.current
+  if (!character || !info || !el) return null
+
+  const rect = el.getBoundingClientRect()
+  const dpr = window.devicePixelRatio || 1
+  const layout = officeState.getLayout()
+  const mapW = layout.cols * TILE_SIZE * zoom
+  const mapH = layout.rows * TILE_SIZE * zoom
+  const offsetX = Math.floor((rect.width * dpr - mapW) / 2) + Math.round(panRef.current.x)
+  const offsetY = Math.floor((rect.height * dpr - mapH) / 2) + Math.round(panRef.current.y)
+  const left = (offsetX + character.x * zoom) / dpr + 18
+  const top = (offsetY + (character.y - 20) * zoom) / dpr - 10
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left,
+        top,
+        zIndex: 70,
+        width: 250,
+        padding: 10,
+        background: 'rgba(8, 12, 22, 0.92)',
+        border: `2px solid ${modeColor(info.mode)}`,
+        boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
+        pointerEvents: 'none',
+      }}
+    >
+      <div style={{ fontSize: 20, color: '#f4f8ff' }}>{info.name}</div>
+      <div style={{ fontSize: 16, color: '#b6c6df', marginTop: 2 }}>{info.title}</div>
+      <div style={{ fontSize: 14, color: '#7fe1ff', marginTop: 6 }}>{info.division}</div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
+        <span style={{
+          padding: '2px 6px',
+          fontSize: 12,
+          color: '#09111f',
+          background: modeColor(info.mode),
+          border: '1px solid rgba(255,255,255,0.3)',
+        }}>
+          {modeLabel(info.mode)}
+        </span>
+        <span style={{ fontSize: 12, color: 'rgba(219,228,243,0.8)' }}>{info.status.toUpperCase()}</span>
+      </div>
+      <div style={{ fontSize: 13, color: 'rgba(229,236,247,0.9)', marginTop: 8, lineHeight: 1.4 }}>
+        {info.task || 'Standing by on assigned floor.'}
+      </div>
+    </div>
+  )
+}

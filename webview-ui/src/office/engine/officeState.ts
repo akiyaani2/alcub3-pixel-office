@@ -247,6 +247,27 @@ export class OfficeState {
     this.characters.set(id, ch)
   }
 
+  loadRoster(assignments: Array<{ id: number; preferredSeatId?: string; folderName?: string }>): void {
+    this.characters.clear()
+    this.selectedAgentId = null
+    this.cameraFollowId = null
+    this.hoveredAgentId = null
+    this.hoveredTile = null
+    for (const seat of this.seats.values()) {
+      seat.assigned = false
+    }
+    for (const assignment of assignments) {
+      this.addAgent(
+        assignment.id,
+        undefined,
+        undefined,
+        assignment.preferredSeatId,
+        true,
+        assignment.folderName,
+      )
+    }
+  }
+
   removeAgent(id: number): void {
     const ch = this.characters.get(id)
     if (!ch) return

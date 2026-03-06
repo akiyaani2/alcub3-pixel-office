@@ -1,13 +1,13 @@
-# Pixel Agents
+# ALCUB3 Pixel Office
 
-A VS Code extension that turns your AI coding agents into animated pixel art characters in a virtual office.
+A standalone pixel-art command tower for ALCUB3's OpenClaw organization.
 
-Each Claude Code terminal you open spawns a character that walks around, sits at desks, and visually reflects what the agent is doing — typing when writing code, reading when searching files, waiting when it needs your attention.
+The app renders a penthouse-first headquarters view, with division floors for Capital Markets, Intelligence, Data & AI, Engineering, Infrastructure, and Operations. Agents are animated in real time based on live OpenClaw telemetry, cron activity, event-driven work, and direct conversation work.
 
-This is the source code for the free [Pixel Agents extension for VS Code](https://marketplace.visualstudio.com/items?itemName=pablodelucca.pixel-agents) — you can install it directly from the marketplace with the full furniture catalog included.
+Public URL: [pixel-office.alcub3.com](https://pixel-office.alcub3.com)
 
 
-![Pixel Agents screenshot](webview-ui/public/Screenshot.jpg)
+![ALCUB3 Pixel Office screenshot](webview-ui/public/Screenshot.jpg)
 
 ## Features
 
@@ -21,37 +21,36 @@ This is the source code for the free [Pixel Agents extension for VS Code](https:
 - **Diverse characters** — 6 diverse characters. These are based on the amazing work of [JIK-A-4, Metro City](https://jik-a-4.itch.io/metrocity-free-topdown-character-pack).
 
 <p align="center">
-  <img src="webview-ui/public/characters.png" alt="Pixel Agents characters" width="320" height="72" style="image-rendering: pixelated;">
+  <img src="webview-ui/public/characters.png" alt="ALCUB3 Pixel Office leaders" width="320" height="72" style="image-rendering: pixelated;">
 </p>
 
 ## Requirements
 
-- VS Code 1.109.0 or later
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and configured
 
 ## Getting Started
 
-If you just want to use Pixel Agents, the easiest way is to download the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=pablodelucca.pixel-agents). If you want to play with the code, develop, or contribute, then:
+If you want to run ALCUB3 Pixel Office locally:
 
 ### Install from source
 
 ```bash
-git clone https://github.com/pablodelucca/pixel-agents.git
-cd pixel-agents
+cd alcub3-pixel-office
 npm install
 cd webview-ui && npm install && cd ..
 npm run build
+npm run start
 ```
 
-Then press **F5** in VS Code to launch the Extension Development Host.
+This serves the app locally at `http://localhost:3456`.
 
 ### Usage
 
-1. Open the **Pixel Agents** panel (it appears in the bottom panel area alongside your terminal)
-2. Click **+ Agent** to spawn a new Claude Code terminal and its character
-3. Start coding with Claude — watch the character react in real time
-4. Click a character to select it, then click a seat to reassign it
-5. Click **Layout** to open the office editor and customize your space
+1. Start the local server or open [pixel-office.alcub3.com](https://pixel-office.alcub3.com)
+2. Wait for the app to connect to the OpenClaw gateway
+3. Use the penthouse floor as the command surface
+4. Switch floors using the tower index
+5. Hover any leader to inspect division, role, mode, and active task
 
 ## Layout Editor
 
@@ -69,7 +68,7 @@ The grid is expandable up to 64×64 tiles. Click the ghost border outside the cu
 
 The office tileset used in this project and available via the extension is **[Office Interior Tileset (16x16)](https://donarg.itch.io/officetileset)** by **Donarg**, available on itch.io for **$2 USD**.
 
-This is the only part of the project that is not freely available. The tileset is not included in this repository due to its license. To use Pixel Agents locally with the full set of office furniture and decorations, purchase the tileset and run the asset import pipeline:
+This is the only part of the project that is not freely available. The tileset is not included in this repository due to its license. To use ALCUB3 Pixel Office locally with the full set of office furniture and decorations, purchase the tileset and run the asset import pipeline:
 
 ```bash
 npm run import-tileset
@@ -77,24 +76,24 @@ npm run import-tileset
 
 Fair warning: the import pipeline is not exactly straightforward — the out-of-the-box tileset assets aren't the easiest to work with, and while I've done my best to make the process as smooth as possible, it may require some manual tweaking. If you have experience creating pixel art office assets and would like to contribute freely usable tilesets for the community, that would be hugely appreciated.
 
-The extension will still work without the tileset — you'll get the default characters and basic layout, but the full furniture catalog requires the imported assets.
+The app still works without the tileset — you'll get the default characters and basic layout, but the full furniture catalog requires the imported assets.
 
 ## How It Works
 
-Pixel Agents watches Claude Code's JSONL transcript files to track what each agent is doing. When an agent uses a tool (like writing a file or running a command), the extension detects it and updates the character's animation accordingly. No modifications to Claude Code are needed — it's purely observational.
+ALCUB3 Pixel Office watches Claude Code and OpenClaw runtime artifacts to track what each agent is doing. When an agent uses a tool, runs a cron, receives an event, or responds directly in conversation, the UI updates the leader's animation and status badge. No modifications to Claude Code are needed — it is observational.
 
 The webview runs a lightweight game loop with canvas rendering, BFS pathfinding, and a character state machine (idle → walk → type/read). Everything is pixel-perfect at integer zoom levels.
 
 ## Tech Stack
 
-- **Extension**: TypeScript, VS Code Webview API, esbuild
+- **Server**: Express, WebSocket, TypeScript
 - **Webview**: React 19, TypeScript, Vite, Canvas 2D
 
 ## Known Limitations
 
 - **Agent-terminal sync** — the way agents are connected to Claude Code terminal instances is not super robust and sometimes desyncs, especially when terminals are rapidly opened/closed or restored across sessions.
 - **Heuristic-based status detection** — Claude Code's JSONL transcript format does not provide clear signals for when an agent is waiting for user input or when it has finished its turn. The current detection is based on heuristics (idle timers, turn-duration events) and often misfires — agents may briefly show the wrong status or miss transitions.
-- **Windows-only testing** — the extension has only been tested on Windows 11. It may work on macOS or Linux, but there could be unexpected issues with file watching, paths, or terminal behavior on those platforms.
+- **Runtime coupling** — agent state fidelity depends on local OpenClaw session files and cron metadata being present and readable on the host machine.
 
 ## Roadmap
 
@@ -116,17 +115,6 @@ If any of these interest you, feel free to open an issue or submit a PR.
 See [CONTRIBUTORS.md](CONTRIBUTORS.md) for instructions on how to contribute to this project.
 
 Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
-
-## Supporting the Project
-
-If you find Pixel Agents useful, consider supporting its development:
-
-<a href="https://github.com/sponsors/pablodelucca">
-  <img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=github" alt="GitHub Sponsors">
-</a>
-<a href="https://ko-fi.com/pablodelucca">
-  <img src="https://img.shields.io/badge/Support-Ko--fi-ff5e5b?logo=ko-fi" alt="Ko-fi">
-</a>
 
 ## License
 

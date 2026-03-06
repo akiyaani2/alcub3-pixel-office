@@ -1,12 +1,11 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { OfficeState } from './office/engine/officeState.js'
 import { OfficeCanvas } from './office/components/OfficeCanvas.js'
 import { ToolOverlay } from './office/components/ToolOverlay.js'
 import { EditorToolbar } from './office/editor/EditorToolbar.js'
 import { EditorState } from './office/editor/editorState.js'
-import { EditTool } from './office/types.js'
+import { EditTool, type OfficeLayout } from './office/types.js'
 import { isRotatable } from './office/layout/furnitureCatalog.js'
-import { vscode } from './vscodeApi.js'
 import { useExtensionMessages } from './hooks/useExtensionMessages.js'
 import { PULSE_ANIMATION_DURATION_SEC } from './constants.js'
 import { useEditorActions } from './hooks/useEditorActions.js'
@@ -14,8 +13,15 @@ import { useEditorKeyboard } from './hooks/useEditorKeyboard.js'
 import { ZoomControls } from './components/ZoomControls.js'
 import { BottomToolbar } from './components/BottomToolbar.js'
 import { DebugView } from './components/DebugView.js'
+import { FloorNavigator } from './components/FloorNavigator.js'
+import { RoomLabels } from './components/RoomLabels.js'
+import { AgentModeBadges } from './components/AgentModeBadges.js'
+import { AgentHoverCard } from './components/AgentHoverCard.js'
+import { CommandHud } from './components/CommandHud.js'
+import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
+import { deriveWorkMode } from './hq/workModes.js'
+import type { WorkMode } from './hq/types.js'
 
-// Game state lives outside React — updated imperatively by message handlers
 const officeStateRef = { current: null as OfficeState | null }
 const editorState = new EditorState()
 
@@ -24,6 +30,17 @@ function getOfficeState(): OfficeState {
     officeStateRef.current = new OfficeState()
   }
   return officeStateRef.current
+}
+
+function cloneLayout(layout: OfficeLayout): OfficeLayout {
+  return {
+    version: layout.version,
+    cols: layout.cols,
+    rows: layout.rows,
+    tiles: [...layout.tiles],
+    tileColors: layout.tileColors?.map((color) => (color ? { ...color } : null)),
+    furniture: layout.furniture.map((item) => ({ ...item, color: item.color ? { ...item.color } : undefined })),
+  }
 }
 
 const actionBarBtnStyle: React.CSSProperties = {
@@ -44,72 +61,29 @@ const actionBarBtnDisabled: React.CSSProperties = {
 
 function EditActionBar({ editor, editorState: es }: { editor: ReturnType<typeof useEditorActions>; editorState: EditorState }) {
   const [showResetConfirm, setShowResetConfirm] = useState(false)
-
   const undoDisabled = es.undoStack.length === 0
   const redoDisabled = es.redoStack.length === 0
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 8,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 'var(--pixel-controls-z)',
-        display: 'flex',
-        gap: 4,
-        alignItems: 'center',
-        background: 'var(--pixel-bg)',
-        border: '2px solid var(--pixel-border)',
-        borderRadius: 0,
-        padding: '4px 8px',
-        boxShadow: 'var(--pixel-shadow)',
-      }}
-    >
-      <button
-        style={undoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
-        onClick={undoDisabled ? undefined : editor.handleUndo}
-        title="Undo (Ctrl+Z)"
-      >
-        Undo
-      </button>
-      <button
-        style={redoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
-        onClick={redoDisabled ? undefined : editor.handleRedo}
-        title="Redo (Ctrl+Y)"
-      >
-        Redo
-      </button>
-      <button
-        style={actionBarBtnStyle}
-        onClick={editor.handleSave}
-        title="Save layout"
-      >
-        Save
-      </button>
+    <div style={{
+      position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+      zIndex: 'var(--pixel-controls-z)', display: 'flex', gap: 4, alignItems: 'center',
+      background: 'var(--pixel-bg)', border: '2px solid var(--pixel-border)',
+      borderRadius: 0, padding: '4px 8px', boxShadow: 'var(--pixel-shadow)',
+    }}>
+      <button style={undoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
+        onClick={undoDisabled ? undefined : editor.handleUndo} title="Undo (Ctrl+Z)">Undo</button>
+      <button style={redoDisabled ? actionBarBtnDisabled : actionBarBtnStyle}
+        onClick={redoDisabled ? undefined : editor.handleRedo} title="Redo (Ctrl+Y)">Redo</button>
+      <button style={actionBarBtnStyle} onClick={editor.handleSave} title="Save layout">Save</button>
       {!showResetConfirm ? (
-        <button
-          style={actionBarBtnStyle}
-          onClick={() => setShowResetConfirm(true)}
-          title="Reset to last saved layout"
-        >
-          Reset
-        </button>
+        <button style={actionBarBtnStyle} onClick={() => setShowResetConfirm(true)} title="Reset to last saved">Reset</button>
       ) : (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <span style={{ fontSize: '22px', color: 'var(--pixel-reset-text)' }}>Reset?</span>
-          <button
-            style={{ ...actionBarBtnStyle, background: 'var(--pixel-danger-bg)', color: '#fff' }}
-            onClick={() => { setShowResetConfirm(false); editor.handleReset() }}
-          >
-            Yes
-          </button>
-          <button
-            style={actionBarBtnStyle}
-            onClick={() => setShowResetConfirm(false)}
-          >
-            No
-          </button>
+          <button style={{ ...actionBarBtnStyle, background: 'var(--pixel-danger-bg)', color: '#fff' }}
+            onClick={() => { setShowResetConfirm(false); editor.handleReset() }}>Yes</button>
+          <button style={actionBarBtnStyle} onClick={() => setShowResetConfirm(false)}>No</button>
         </div>
       )}
     </div>
@@ -118,52 +92,158 @@ function EditActionBar({ editor, editorState: es }: { editor: ReturnType<typeof 
 
 function App() {
   const editor = useEditorActions(getOfficeState, editorState)
-
   const isEditDirty = useCallback(() => editor.isEditMode && editor.isDirty, [editor.isEditMode, editor.isDirty])
+  const officeState = getOfficeState()
 
-  const { agents, selectedAgent, agentTools, agentStatuses, subagentTools, subagentCharacters, layoutReady, loadedAssets, workspaceFolders } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty)
+  const {
+    agents, selectedAgent, agentTools, agentStatuses,
+    subagentTools, subagentCharacters, layoutReady, loadedAssets,
+    workspaceFolders, agentDefs, agentStates, serverMeta,
+  } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty)
 
   const [isDebugMode, setIsDebugMode] = useState(false)
-
+  const [currentFloorId, setCurrentFloorId] = useState(DEFAULT_FLOOR_ID)
+  const [sceneTick, setSceneTick] = useState(0)
   const handleToggleDebugMode = useCallback(() => setIsDebugMode((prev) => !prev), [])
-
-  const handleSelectAgent = useCallback((id: number) => {
-    vscode.postMessage({ type: 'focusAgent', id })
-  }, [])
 
   const containerRef = useRef<HTMLDivElement>(null)
 
   const [editorTickForKeyboard, setEditorTickForKeyboard] = useState(0)
   useEditorKeyboard(
-    editor.isEditMode,
-    editorState,
-    editor.handleDeleteSelected,
-    editor.handleRotateSelected,
-    editor.handleToggleState,
-    editor.handleUndo,
-    editor.handleRedo,
+    editor.isEditMode, editorState,
+    editor.handleDeleteSelected, editor.handleRotateSelected,
+    editor.handleToggleState, editor.handleUndo, editor.handleRedo,
     useCallback(() => setEditorTickForKeyboard((n) => n + 1), []),
     editor.handleToggleEditMode,
   )
 
-  const handleCloseAgent = useCallback((id: number) => {
-    vscode.postMessage({ type: 'closeAgent', id })
-  }, [])
+  const currentFloor = useMemo(() => getFloorById(currentFloorId), [currentFloorId])
+
+  const numericIdByAgentId = useMemo(() => {
+    const map: Record<string, number> = {}
+    agentDefs.forEach((def, index) => {
+      map[def.id] = index + 1
+    })
+    return map
+  }, [agentDefs])
+
+  const agentInfo = useMemo(() => {
+    const info: Record<number, { name: string; title: string; division: string; task?: string; status: string; mode: WorkMode }> = {}
+    agentDefs.forEach((def, index) => {
+      const numericId = index + 1
+      const state = agentStates.find((candidate) => candidate.id === def.id)
+      const mode = deriveWorkMode(state ?? { id: def.id, status: 'idle', model: def.model })
+      info[numericId] = {
+        name: def.name,
+        title: def.title,
+        division: def.division,
+        task: state?.currentTask,
+        status: state?.status ?? 'idle',
+        mode,
+      }
+    })
+    return info
+  }, [agentDefs, agentStates])
+
+  const workModes = useMemo(() => {
+    const modes: Record<number, WorkMode> = {}
+    Object.entries(agentInfo).forEach(([numericId, info]) => {
+      modes[Number(numericId)] = info.mode
+    })
+    return modes
+  }, [agentInfo])
+
+  const visibleAgentIds = useMemo(() => {
+    const base = new Set(currentFloor.residentAgents)
+    if (currentFloor.id === 'penthouse') {
+      for (const def of agentDefs) {
+        const numericId = numericIdByAgentId[def.id]
+        const mode = numericId ? workModes[numericId] : 'idle'
+        if (mode === 'conversation' || mode === 'event' || mode === 'blocked') {
+          base.add(def.id)
+        }
+      }
+    }
+    return Array.from(base)
+      .map((agentId) => numericIdByAgentId[agentId])
+      .filter((numericId): numericId is number => typeof numericId === 'number')
+  }, [currentFloor, agentDefs, numericIdByAgentId, workModes])
+
+  const visibleSignature = useMemo(
+    () => `${currentFloor.id}:${visibleAgentIds.join('|')}`,
+    [currentFloor.id, visibleAgentIds],
+  )
+
+  const floorStats = useMemo(() => {
+    const stats: Record<string, { residents: number; active: number }> = {}
+    HQ_FLOORS.forEach((floor) => {
+      const residentNumericIds = floor.residentAgents
+        .map((agentId) => numericIdByAgentId[agentId])
+        .filter((numericId): numericId is number => typeof numericId === 'number')
+      const active = residentNumericIds.reduce((count, numericId) => {
+        const mode = workModes[numericId]
+        return count + (mode && mode !== 'idle' ? 1 : 0)
+      }, 0)
+      stats[floor.id] = { residents: residentNumericIds.length, active }
+    })
+    return stats
+  }, [numericIdByAgentId, workModes])
+
+  const activeAgents = useMemo(() => {
+    return agentDefs
+      .map((def, index) => {
+        const numericId = index + 1
+        const info = agentInfo[numericId]
+        if (!info) return null
+        return {
+          id: def.id,
+          name: info.name,
+          title: info.title,
+          division: info.division,
+          mode: info.mode,
+          task: info.task,
+        }
+      })
+      .filter((agent): agent is NonNullable<typeof agent> => Boolean(agent))
+      .filter((agent) => agent.mode !== 'idle')
+      .sort((left, right) => {
+        const priority = { blocked: 0, event: 1, conversation: 2, cron: 3, background: 4, idle: 5 }
+        return priority[left.mode] - priority[right.mode]
+      })
+  }, [agentDefs, agentInfo])
+
+  useEffect(() => {
+    if (!layoutReady || agentDefs.length === 0) return
+
+    const nextLayout = cloneLayout(currentFloor.layout)
+    officeState.rebuildFromLayout(nextLayout)
+    editor.setLastSavedLayout(nextLayout)
+    officeState.loadRoster(
+      visibleAgentIds.map((numericId) => {
+        const def = agentDefs[numericId - 1]
+        return {
+          id: numericId,
+          preferredSeatId: def ? currentFloor.seatAssignments[def.id] : undefined,
+          folderName: def?.division,
+        }
+      }),
+    )
+    setSceneTick((tick) => tick + 1)
+  }, [layoutReady, visibleSignature, currentFloor, officeState, agentDefs, visibleAgentIds])
 
   const handleClick = useCallback((agentId: number) => {
-    // If clicked agent is a sub-agent, focus the parent's terminal instead
-    const os = getOfficeState()
-    const meta = os.subagentMeta.get(agentId)
+    const meta = officeState.subagentMeta.get(agentId)
     const focusId = meta ? meta.parentAgentId : agentId
-    vscode.postMessage({ type: 'focusAgent', id: focusId })
+    const def = agentDefs.find((_, i) => i + 1 === focusId)
+    if (def) {
+      console.log(`[Click] ${def.name} (${def.title})`)
+    }
+  }, [agentDefs, officeState])
+
+  const handleCloseAgent = useCallback((_id: number) => {
+    // No-op in standalone mode — agents are persistent
   }, [])
 
-  const officeState = getOfficeState()
-
-  // Force dependency on editorTickForKeyboard to propagate keyboard-triggered re-renders
-  void editorTickForKeyboard
-
-  // Show "Press R to rotate" hint when a rotatable item is selected or being placed
   const showRotateHint = editor.isEditMode && (() => {
     if (editorState.selectedFurnitureUid) {
       const item = officeState.getLayout().furniture.find((f) => f.uid === editorState.selectedFurnitureUid)
@@ -175,16 +255,41 @@ function App() {
     return false
   })()
 
+  const onlineCount = agentStates.filter((agent) => agent.status !== 'offline').length
+  const modeSummary = useMemo(() => {
+    const counts: Record<WorkMode, number> = {
+      conversation: 0,
+      cron: 0,
+      event: 0,
+      background: 0,
+      idle: 0,
+      blocked: 0,
+    }
+    Object.values(workModes).forEach((mode) => { counts[mode] += 1 })
+    return counts
+  }, [workModes])
+
+  void editorTickForKeyboard
+  void sceneTick
+
   if (!layoutReady) {
     return (
-      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--vscode-foreground)' }}>
-        Loading...
+      <div style={{
+        width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        background: '#1e1e2e', color: '#cdd6f4', fontFamily: 'monospace',
+      }}>
+        <div style={{ fontSize: '32px', marginBottom: 16 }}>🏢</div>
+        <div style={{ fontSize: '16px' }}>Loading ALCUB3 Pixel Office...</div>
+        <div style={{ fontSize: '12px', color: '#6c7086', marginTop: 8 }}>
+          Connecting to OpenClaw gateway...
+        </div>
       </div>
     )
   }
 
   return (
-    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', background: 'radial-gradient(circle at top, rgba(68,96,148,0.18), transparent 40%), #050912' }}>
       <style>{`
         @keyframes pixel-agents-pulse {
           0%, 100% { opacity: 1; }
@@ -192,6 +297,18 @@ function App() {
         }
         .pixel-agents-pulse { animation: pixel-agents-pulse ${PULSE_ANIMATION_DURATION_SEC}s ease-in-out infinite; }
       `}</style>
+
+      <CommandHud
+        currentFloor={currentFloor}
+        onlineCount={onlineCount}
+        totalAgents={agentDefs.length}
+        modeSummary={modeSummary}
+        activeAgents={activeAgents}
+        serverMeta={serverMeta}
+        currentOrigin={window.location.origin}
+      />
+
+      <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} />
 
       <OfficeCanvas
         officeState={officeState}
@@ -210,18 +327,17 @@ function App() {
         panRef={editor.panRef}
       />
 
+      <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
 
-      {/* Vignette overlay */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'var(--pixel-vignette)',
-          pointerEvents: 'none',
-          zIndex: 40,
-        }}
-      />
+      <div style={{
+        position: 'absolute', inset: 0,
+        background: 'var(--pixel-vignette)',
+        pointerEvents: 'none', zIndex: 40,
+      }} />
 
       <BottomToolbar
         isEditMode={editor.isEditMode}
@@ -230,6 +346,7 @@ function App() {
         isDebugMode={isDebugMode}
         onToggleDebugMode={handleToggleDebugMode}
         workspaceFolders={workspaceFolders}
+        serverMeta={serverMeta}
       />
 
       {editor.isEditMode && editor.isDirty && (
@@ -237,30 +354,19 @@ function App() {
       )}
 
       {showRotateHint && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 8,
-            left: '50%',
-            transform: editor.isDirty ? 'translateX(calc(-50% + 100px))' : 'translateX(-50%)',
-            zIndex: 49,
-            background: 'var(--pixel-hint-bg)',
-            color: '#fff',
-            fontSize: '20px',
-            padding: '3px 8px',
-            borderRadius: 0,
-            border: '2px solid var(--pixel-accent)',
-            boxShadow: 'var(--pixel-shadow)',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <div style={{
+          position: 'absolute', top: 8, left: '50%',
+          transform: editor.isDirty ? 'translateX(calc(-50% + 100px))' : 'translateX(-50%)',
+          zIndex: 49, background: 'var(--pixel-hint-bg)', color: '#fff',
+          fontSize: '20px', padding: '3px 8px', borderRadius: 0,
+          border: '2px solid var(--pixel-accent)', boxShadow: 'var(--pixel-shadow)',
+          pointerEvents: 'none', whiteSpace: 'nowrap',
+        }}>
           Press <b>R</b> to rotate
         </div>
       )}
 
       {editor.isEditMode && (() => {
-        // Compute selected furniture color from current layout
         const selUid = editorState.selectedFurnitureUid
         const selColor = selUid
           ? officeState.getLayout().furniture.find((f) => f.uid === selUid)?.color ?? null
@@ -287,7 +393,7 @@ function App() {
 
       <ToolOverlay
         officeState={officeState}
-        agents={agents}
+        agents={visibleAgentIds}
         agentTools={agentTools}
         subagentCharacters={subagentCharacters}
         containerRef={containerRef}
@@ -303,7 +409,7 @@ function App() {
           agentTools={agentTools}
           agentStatuses={agentStatuses}
           subagentTools={subagentTools}
-          onSelectAgent={handleSelectAgent}
+          onSelectAgent={() => {}}
         />
       )}
     </div>
