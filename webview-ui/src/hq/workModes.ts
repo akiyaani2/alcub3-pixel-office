@@ -2,13 +2,13 @@ import type { AgentState } from '../hooks/useExtensionMessages.js'
 import type { WorkMode } from './types.js'
 
 const CONVERSATION_PATTERNS = [
-  'chairman', 'respond', 'reply', 'brief', 'conversation', 'chat', 'message', 'slack', 'discord', 'dm', 'approval',
+  'chairman', 'respond', 'reply', 'brief', 'conversation', 'chat', 'message', 'slack', 'discord', 'dm', 'approval', 'direct',
 ]
 const CRON_PATTERNS = [
   'cron', 'scheduled', 'heartbeat', 'daily', 'morning', 'evening', 'weekly', 'sweep', 'poll', 'refresh',
 ]
 const EVENT_PATTERNS = [
-  'event', 'alert', 'trigger', 'incident', 'webhook', 'threshold', 'feed', 'signal', 'breach', 'risk',
+  'event', 'alert', 'trigger', 'incident', 'webhook', 'threshold', 'feed', 'signal', 'breach', 'risk', 'listener',
 ]
 
 function matchesAny(task: string, patterns: string[]): boolean {
@@ -16,6 +16,10 @@ function matchesAny(task: string, patterns: string[]): boolean {
 }
 
 export function deriveWorkMode(state: AgentState): WorkMode {
+  if (state.modeHint) {
+    return state.modeHint
+  }
+
   if (state.status === 'error' || state.status === 'offline' || state.status === 'waiting') {
     return 'blocked'
   }

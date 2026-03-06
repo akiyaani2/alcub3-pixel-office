@@ -16,6 +16,7 @@ import { DebugView } from './components/DebugView.js'
 import { FloorNavigator } from './components/FloorNavigator.js'
 import { RoomLabels } from './components/RoomLabels.js'
 import { AgentModeBadges } from './components/AgentModeBadges.js'
+import { AgentLabels } from './components/AgentLabels.js'
 import { AgentHoverCard } from './components/AgentHoverCard.js'
 import { CommandHud } from './components/CommandHud.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
@@ -24,6 +25,35 @@ import type { WorkMode } from './hq/types.js'
 
 const officeStateRef = { current: null as OfficeState | null }
 const editorState = new EditorState()
+
+interface AgentInfo {
+  name: string
+  title: string
+  division: string
+  task?: string
+  status: string
+  mode: WorkMode
+  activeWorkstreams?: string[]
+}
+
+interface AgentSummary {
+  id: string
+  name: string
+  title: string
+  division: string
+  mode: WorkMode
+  task?: string
+  activeWorkstreams?: string[]
+}
+
+const MODE_PRIORITY: Record<WorkMode, number> = {
+  blocked: 0,
+  conversation: 1,
+  event: 2,
+  cron: 3,
+  background: 4,
+  idle: 5,
+}
 
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
@@ -128,7 +158,7 @@ function App() {
   }, [agentDefs])
 
   const agentInfo = useMemo(() => {
-    const info: Record<number, { name: string; title: string; division: string; task?: string; status: string; mode: WorkMode }> = {}
+    const info: Record<number, AgentInfo> = {}
     agentDefs.forEach((def, index) => {
       const numericId = index + 1
       const state = agentStates.find((candidate) => candidate.id === def.id)
@@ -140,6 +170,7 @@ function App() {
         task: state?.currentTask,
         status: state?.status ?? 'idle',
         mode,
+        activeWorkstreams: state?.activeWorkstreams,
       }
     })
     return info
@@ -177,7 +208,18 @@ function App() {
   const floorStats = useMemo(() => {
     const stats: Record<string, { residents: number; active: number }> = {}
     HQ_FLOORS.forEach((floor) => {
-      const residentNumericIds = floor.residentAgents
+      const residentAgentIds = new Set(floor.residentAgents)
+      if (floor.id === 'penthouse') {
+        agentDefs.forEach((def) => {
+          const numericId = numericIdByAgentId[def.id]
+          const mode = numericId ? workModes[numericId] : 'idle'
+          if (mode === 'conversation' || mode === 'event' || mode === 'blocked') {
+            residentAgentIds.add(def.id)
+          }
+        })
+      }
+
+      const residentNumericIds = Array.from(residentAgentIds)
         .map((agentId) => numericIdByAgentId[agentId])
         .filter((numericId): numericId is number => typeof numericId === 'number')
       const active = residentNumericIds.reduce((count, numericId) => {
@@ -189,28 +231,57 @@ function App() {
     return stats
   }, [numericIdByAgentId, workModes])
 
-  const activeAgents = useMemo(() => {
-    return agentDefs
-      .map((def, index) => {
-        const numericId = index + 1
-        const info = agentInfo[numericId]
-        if (!info) return null
-        return {
-          id: def.id,
-          name: info.name,
-          title: info.title,
-          division: info.division,
-          mode: info.mode,
-          task: info.task,
-        }
+  const allAgentSummaries = useMemo<AgentSummary[]>(() => {
+    const summaries: AgentSummary[] = []
+    agentDefs.forEach((def, index) => {
+      const numericId = index + 1
+      const info = agentInfo[numericId]
+      if (!info) return
+      summaries.push({
+        id: def.id,
+        name: info.name,
+        title: info.title,
+        division: info.division,
+        mode: info.mode,
+        task: info.task,
+        activeWorkstreams: info.activeWorkstreams,
       })
-      .filter((agent): agent is NonNullable<typeof agent> => Boolean(agent))
-      .filter((agent) => agent.mode !== 'idle')
-      .sort((left, right) => {
-        const priority = { blocked: 0, event: 1, conversation: 2, cron: 3, background: 4, idle: 5 }
-        return priority[left.mode] - priority[right.mode]
-      })
+    })
+    return summaries
   }, [agentDefs, agentInfo])
+
+  const activeAgents = useMemo<AgentSummary[]>(() => {
+    return [...allAgentSummaries]
+      .filter((agent) => agent.mode !== 'idle' || (agent.activeWorkstreams && agent.activeWorkstreams.length > 0))
+      .sort((left, right) => {
+        const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+        if (modeDelta !== 0) return modeDelta
+        return left.name.localeCompare(right.name)
+      })
+  }, [allAgentSummaries])
+
+  const floorAgents = useMemo<AgentSummary[]>(() => {
+    const summaries: AgentSummary[] = []
+    visibleAgentIds.forEach((numericId) => {
+      const def = agentDefs[numericId - 1]
+      const info = agentInfo[numericId]
+      if (!def || !info) return
+      summaries.push({
+        id: def.id,
+        name: info.name,
+        title: info.title,
+        division: info.division,
+        mode: info.mode,
+        task: info.task,
+        activeWorkstreams: info.activeWorkstreams,
+      })
+    })
+    return summaries.sort((left, right) => {
+      const modeDelta = MODE_PRIORITY[left.mode] - MODE_PRIORITY[right.mode]
+      if (modeDelta !== 0) return modeDelta
+      return left.name.localeCompare(right.name)
+    })
+  }, [visibleAgentIds, agentDefs, agentInfo])
 
   useEffect(() => {
     if (!layoutReady || agentDefs.length === 0) return
@@ -229,7 +300,7 @@ function App() {
       }),
     )
     setSceneTick((tick) => tick + 1)
-  }, [layoutReady, visibleSignature, currentFloor, officeState, agentDefs, visibleAgentIds])
+  }, [layoutReady, visibleSignature, currentFloor, officeState, agentDefs, visibleAgentIds, editor])
 
   const handleClick = useCallback((agentId: number) => {
     const meta = officeState.subagentMeta.get(agentId)
@@ -303,6 +374,7 @@ function App() {
         onlineCount={onlineCount}
         totalAgents={agentDefs.length}
         modeSummary={modeSummary}
+        floorAgents={floorAgents}
         activeAgents={activeAgents}
         serverMeta={serverMeta}
         currentOrigin={window.location.origin}
@@ -329,6 +401,7 @@ function App() {
 
       <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
 
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />

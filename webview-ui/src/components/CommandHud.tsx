@@ -10,6 +10,7 @@ interface AgentSummary {
   division: string
   mode: WorkMode
   task?: string
+  activeWorkstreams?: string[]
 }
 
 interface CommandHudProps {
@@ -17,6 +18,7 @@ interface CommandHudProps {
   onlineCount: number
   totalAgents: number
   modeSummary: Record<WorkMode, number>
+  floorAgents: AgentSummary[]
   activeAgents: AgentSummary[]
   serverMeta?: ServerMeta
   currentOrigin: string
@@ -37,11 +39,45 @@ function openExternal(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
+function renderAgentCard(agent: AgentSummary, compact = false) {
+  return (
+    <div
+      key={agent.id}
+      style={{
+        display: 'grid',
+        gridTemplateColumns: compact ? '84px 1fr' : '92px 1fr',
+        gap: 8,
+        padding: compact ? '5px 7px' : '6px 8px',
+        background: 'rgba(255,255,255,0.04)',
+        borderLeft: `3px solid ${modeColor(agent.mode)}`,
+      }}
+    >
+      <div style={{ fontSize: 11, color: modeColor(agent.mode) }}>{modeLabel(agent.mode)}</div>
+      <div>
+        <div style={{ fontSize: compact ? 13 : 14, color: '#f3f7ff' }}>
+          {agent.name} <span style={{ color: '#94a7c9' }}>· {agent.division}</span>
+        </div>
+        <div style={{ fontSize: 12, color: '#b7c6de', marginTop: 2 }}>{agent.task || agent.title}</div>
+        {agent.activeWorkstreams && agent.activeWorkstreams.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 5 }}>
+            {agent.activeWorkstreams.slice(0, compact ? 2 : 3).map((workstream) => (
+              <div key={workstream} style={{ fontSize: 11, color: '#dce5f5' }}>
+                • {workstream}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function CommandHud({
   currentFloor,
   onlineCount,
   totalAgents,
   modeSummary,
+  floorAgents,
   activeAgents,
   serverMeta,
   currentOrigin,
@@ -59,7 +95,9 @@ export function CommandHud({
         top: 10,
         left: 12,
         zIndex: 60,
-        width: 500,
+        width: 560,
+        maxHeight: 'calc(100vh - 24px)',
+        overflowY: 'auto',
         background: 'rgba(6, 10, 18, 0.9)',
         border: '1px solid rgba(129, 159, 214, 0.4)',
         boxShadow: '0 18px 48px rgba(0, 0, 0, 0.42)',
@@ -114,30 +152,23 @@ export function CommandHud({
       </div>
 
       <div style={{ marginTop: 12, fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2 }}>
-        Active Workstream
+        Current Floor Roster
       </div>
       <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {activeAgents.length > 0 ? activeAgents.slice(0, 5).map((agent) => (
-          <div
-            key={agent.id}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '92px 1fr',
-              gap: 8,
-              padding: '6px 8px',
-              background: 'rgba(255,255,255,0.04)',
-              borderLeft: `3px solid ${modeColor(agent.mode)}`,
-            }}
-          >
-            <div style={{ fontSize: 11, color: modeColor(agent.mode) }}>{modeLabel(agent.mode)}</div>
-            <div>
-              <div style={{ fontSize: 14, color: '#f3f7ff' }}>{agent.name} <span style={{ color: '#94a7c9' }}>· {agent.division}</span></div>
-              <div style={{ fontSize: 12, color: '#b7c6de', marginTop: 2 }}>{agent.task || agent.title}</div>
-            </div>
-          </div>
-        )) : (
+        {floorAgents.length > 0 ? floorAgents.map((agent) => renderAgentCard(agent, true)) : (
           <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
-            No escalated work on this floor. Agents are holding their assigned stations.
+            No visible leaders on this floor.
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginTop: 12, fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2 }}>
+        Org-Wide Active Workstreams
+      </div>
+      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {activeAgents.length > 0 ? activeAgents.map((agent) => renderAgentCard(agent)) : (
+          <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
+            No active workstreams. Leaders are holding their assigned stations.
           </div>
         )}
       </div>

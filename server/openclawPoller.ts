@@ -3,7 +3,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { readFile } from 'fs/promises';
 import path from 'path';
-import type { AgentState, AgentStatus } from './agents.js';
+import type { AgentDef, AgentModeHint, AgentState, AgentStatus } from './agents.js';
 import { AGENTS } from './agents.js';
 
 const execAsync = promisify(exec);
@@ -12,19 +12,26 @@ const WORKSPACE_ROOT = path.resolve(process.cwd(), '..');
 const CRON_JOBS_PATH = path.join(process.env.HOME || '', '.openclaw', 'cron', 'jobs.json');
 const ACTIVE_WINDOW_MS = 45 * 60 * 1000;
 const RECENT_JOB_WINDOW_MS = 30 * 60 * 1000;
+const CONVERSATION_PRIORITY_BOOST_MS = 2 * 60 * 1000;
+const ACRONYMS = new Set(['ai', 'api', 'bq', 'ci', 'cicd', 'cto', 'dm', 'eod', 'etl', 'gcs', 'gpu', 'iam', 'ml', 'mvp', 'noc', 'ops', 'pnl', 'pr', 'qa', 'q1', 'q2', 'q3', 'q4', 'r&d', 'sdlc', 'sre', 'svm', 'tpm', 'ui', 'ux']);
+const ROLE_PREFIXES = new Set(['vp', 'cvp', 'svp', 'director', 'manager']);
 
 export type StateCallback = (states: AgentState[]) => void;
 
 interface SessionMeta {
-  sessionId?: string;
   updatedAt?: number;
   chatType?: string;
-  label?: string;
-  abortedLastRun?: boolean;
-  lastTo?: string;
+  label?: string | null;
+  abortedLastRun?: boolean | null;
+  lastTo?: string | null;
   sessionFile?: string;
-  deliveryContext?: { channel?: string; to?: string };
-  origin?: { provider?: string; label?: string; from?: string; to?: string };
+  deliveryContext?: { channel?: string; to?: string; accountId?: string } | null;
+  origin?: { provider?: string; label?: string; from?: string; to?: string; surface?: string; chatType?: string; accountId?: string } | null;
+}
+
+interface LoadedSession {
+  key: string;
+  meta: SessionMeta;
 }
 
 interface CronJob {
@@ -35,10 +42,25 @@ interface CronJob {
   delivery?: { mode?: string; channel?: string; to?: string };
 }
 
-let currentStates: AgentState[] = AGENTS.map(a => ({
+interface DerivedActivity {
+  status: AgentStatus;
+  modeHint: AgentModeHint;
+  currentTask: string;
+  updatedAt: number;
+  lastSeen?: string;
+}
+
+interface WorkstreamActivity {
+  label: string;
+  kind: Extract<AgentModeHint, 'cron' | 'event' | 'blocked'>;
+  updatedAt: number;
+}
+
+let currentStates: AgentState[] = AGENTS.map((a) => ({
   id: a.id,
   status: 'idle' as AgentStatus,
   model: a.model,
+  modeHint: 'idle' as AgentModeHint,
 }));
 
 let listeners: StateCallback[] = [];
@@ -49,7 +71,9 @@ export function getStates(): AgentState[] {
 
 export function onStateChange(cb: StateCallback): () => void {
   listeners.push(cb);
-  return () => { listeners = listeners.filter(l => l !== cb); };
+  return () => {
+    listeners = listeners.filter((l) => l !== cb);
+  };
 }
 
 async function readJson<T>(filePath: string): Promise<T | null> {
@@ -61,140 +85,321 @@ async function readJson<T>(filePath: string): Promise<T | null> {
   }
 }
 
-async function loadLatestSession(agentId: string): Promise<SessionMeta | null> {
+async function loadLatestSession(agentId: string): Promise<LoadedSession | null> {
   const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
   const sessions = await readJson<Record<string, SessionMeta>>(filePath);
   if (!sessions) return null;
 
-  let latest: SessionMeta | null = null;
-  for (const meta of Object.values(sessions)) {
-    if (!latest || (meta.updatedAt ?? 0) > (latest.updatedAt ?? 0)) {
-      latest = meta;
+  const now = Date.now();
+  function sessionPriority(key: string, meta: SessionMeta): number {
+    const updatedAt = meta.updatedAt ?? 0;
+    const recent = now - updatedAt <= ACTIVE_WINDOW_MS;
+    const provider = meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session';
+    const target = meta.lastTo ?? meta.deliveryContext?.to ?? meta.origin?.to ?? '';
+    const label = meta.label ?? meta.origin?.label ?? '';
+    const keyLower = key.toLowerCase();
+
+    if (meta.abortedLastRun) return recent ? 60 : 6;
+    if (keyLower.includes(':direct:') || (meta.chatType === 'direct' && target !== 'heartbeat')) return recent ? 50 : 5;
+    if (meta.chatType === 'channel' || provider === 'discord' || provider === 'slack' || provider === 'webchat') return recent ? 40 : 4;
+    if ((label || '').toLowerCase().startsWith('cron:')) return recent ? 30 : 3;
+    if (provider === 'heartbeat' || target === 'heartbeat') return recent ? 10 : 1;
+    return recent ? 20 : 2;
+  }
+
+  let latest: LoadedSession | null = null;
+  for (const [key, meta] of Object.entries(sessions)) {
+    if (!latest) {
+      latest = { key, meta };
+      continue;
+    }
+
+    const score = sessionPriority(key, meta);
+    const latestScore = sessionPriority(latest.key, latest.meta);
+    if (score > latestScore || (score === latestScore && (meta.updatedAt ?? 0) > (latest.meta.updatedAt ?? 0))) {
+      latest = { key, meta };
     }
   }
   return latest;
 }
 
-async function loadLatestCronJobs(): Promise<Record<string, CronJob>> {
+async function loadRecentCronJobs(): Promise<Record<string, CronJob[]>> {
   const jobs = await readJson<CronJob[]>(CRON_JOBS_PATH);
   if (!jobs) return {};
-  const latestByAgent: Record<string, CronJob> = {};
+
+  const grouped: Record<string, CronJob[]> = {};
+  const now = Date.now();
+
   for (const job of jobs) {
-    if (!job.agentId) continue;
-    const prev = latestByAgent[job.agentId];
-    const jobTs = job.state?.lastRunAtMs ?? 0;
-    const prevTs = prev?.state?.lastRunAtMs ?? 0;
-    if (!prev || jobTs > prevTs) {
-      latestByAgent[job.agentId] = job;
-    }
+    const agentId = job.agentId;
+    const lastRunAtMs = job.state?.lastRunAtMs ?? 0;
+    if (!agentId || !lastRunAtMs) continue;
+    if (now - lastRunAtMs > RECENT_JOB_WINDOW_MS) continue;
+    if (!grouped[agentId]) grouped[agentId] = [];
+    grouped[agentId].push(job);
   }
-  return latestByAgent;
+
+  Object.values(grouped).forEach((agentJobs) => {
+    agentJobs.sort((left, right) => (right.state?.lastRunAtMs ?? 0) - (left.state?.lastRunAtMs ?? 0));
+  });
+
+  return grouped;
 }
 
-function inferFromSession(agentId: string, meta: SessionMeta | null): Partial<AgentState> {
-  if (!meta) {
+function toTitleCase(token: string): string {
+  const normalized = token.trim();
+  if (!normalized) return '';
+  const lowered = normalized.toLowerCase();
+  if (ACRONYMS.has(lowered)) return lowered.toUpperCase();
+  if (/^\d+[a-z]$/i.test(lowered)) return lowered.toUpperCase();
+  return lowered.charAt(0).toUpperCase() + lowered.slice(1);
+}
+
+function humanizeWords(raw: string): string {
+  return raw
+    .replace(/[_:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .map((part) => toTitleCase(part))
+    .join(' ')
+    .trim();
+}
+
+function normalizeTaskLabel(raw: string): string {
+  return humanizeWords(raw)
+    .replace(/\bBq\b/g, 'BQ')
+    .replace(/\bAi\b/g, 'AI')
+    .replace(/\bCi\b/g, 'CI')
+    .replace(/\bCicd\b/g, 'CI/CD')
+    .replace(/\bEtl\b/g, 'ETL')
+    .replace(/\bPnl\b/g, 'PnL')
+    .replace(/\bPr\b/g, 'PR')
+    .replace(/\bSre\b/g, 'SRE')
+    .replace(/\bTpm\b/g, 'TPM');
+}
+
+function isIgnorableCronJob(job: CronJob): boolean {
+  const name = (job.name ?? '').toLowerCase();
+  if (!name) return true;
+  if (name.startsWith('wake-')) return true;
+  if (name.includes('duplicate-disabled')) return true;
+  return false;
+}
+
+function getAliasDisplayName(agent: AgentDef, alias: string): string | null {
+  const normalized = alias.toLowerCase();
+  if (!normalized) return null;
+  if (normalized === agent.id) return agent.name;
+  return agent.teamAliases?.[normalized] ?? null;
+}
+
+function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
+  const normalized = jobName.replace(/_/g, '-').replace(/^cron:/i, '').trim();
+  const parts = normalized.split('-').filter(Boolean);
+  if (parts.length === 0) return 'Scheduled Work';
+
+  let remaining = [...parts];
+  const directOwner = getAliasDisplayName(agent, remaining[0]);
+  if (directOwner && remaining.length > 1) {
+    if (directOwner === agent.name) {
+      remaining = remaining.slice(1);
+      if (ROLE_PREFIXES.has((remaining[0] ?? '').toLowerCase())) {
+        remaining = remaining.slice(1);
+      }
+      return normalizeTaskLabel(remaining.join(' '));
+    }
+    return `${directOwner} · ${normalizeTaskLabel(remaining.slice(1).join(' '))}`;
+  }
+
+  if (remaining[0].toLowerCase() === agent.id && remaining.length > 1) {
+    remaining = remaining.slice(1);
+  }
+
+  if (ROLE_PREFIXES.has((remaining[0] ?? '').toLowerCase()) && remaining.length > 1) {
+    const roleOwner = getAliasDisplayName(agent, remaining[1]);
+    if (roleOwner) {
+      return `${roleOwner} · ${normalizeTaskLabel(remaining.slice(2).join(' '))}`;
+    }
+    remaining = remaining.slice(1);
+  }
+
+  return normalizeTaskLabel(remaining.join(' '));
+}
+
+function inferWorkstreamKind(job: CronJob): Extract<AgentModeHint, 'cron' | 'event' | 'blocked'> {
+  const name = (job.name ?? '').toLowerCase();
+  if (job.state?.lastStatus === 'error') return 'blocked';
+  if (job.payload?.kind === 'systemEvent') return 'event';
+  if (/(alert|trigger|incident|listener|risk|signal|feed|watch|breach)/.test(name)) return 'event';
+  return 'cron';
+}
+
+function deriveCronActivities(agent: AgentDef, jobs: CronJob[]): WorkstreamActivity[] {
+  const seen = new Set<string>();
+  const activities: WorkstreamActivity[] = [];
+
+  for (const job of jobs) {
+    if (isIgnorableCronJob(job)) continue;
+    const label = buildWorkstreamLabel(agent, job.name || 'scheduled-job');
+    const dedupeKey = `${inferWorkstreamKind(job)}:${label}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    activities.push({
+      label,
+      kind: inferWorkstreamKind(job),
+      updatedAt: job.state?.lastRunAtMs ?? 0,
+    });
+    if (activities.length >= 4) break;
+  }
+
+  return activities;
+}
+
+function deriveSessionActivity(agent: AgentDef, loaded: LoadedSession | null): DerivedActivity {
+  if (!loaded) {
     return {
-      id: agentId,
       status: 'idle',
-      currentTask: 'Background monitoring',
+      modeHint: 'idle',
+      currentTask: 'Standing by on assigned floor',
+      updatedAt: 0,
     };
   }
 
-  const now = Date.now();
+  const { key, meta } = loaded;
   const updatedAt = meta.updatedAt ?? 0;
-  const ageMs = now - updatedAt;
-  const recent = ageMs <= ACTIVE_WINDOW_MS;
+  const recent = Date.now() - updatedAt <= ACTIVE_WINDOW_MS;
   const provider = meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session';
   const target = meta.lastTo ?? meta.deliveryContext?.to ?? meta.origin?.to ?? '';
   const label = meta.label ?? meta.origin?.label ?? '';
+  const keyLower = key.toLowerCase();
+  const descriptor = `${key} ${label} ${meta.origin?.from ?? ''} ${meta.origin?.to ?? ''}`.toLowerCase();
 
   if (meta.abortedLastRun) {
     return {
-      id: agentId,
       status: 'waiting',
+      modeHint: 'blocked',
+      currentTask: label ? `Awaiting retry · ${normalizeTaskLabel(label)}` : 'Awaiting retry after interrupted run',
+      updatedAt,
       lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
-      currentTask: `Blocked: ${label || 'awaiting input after interrupted run'}`,
     };
   }
 
   if (provider === 'heartbeat' || target === 'heartbeat') {
     return {
-      id: agentId,
-      status: recent ? 'working' : 'idle',
-      lastSeen: new Date(updatedAt).toISOString(),
-      currentTask: 'Cron: heartbeat cycle',
-    };
-  }
-
-  if (label.toLowerCase().startsWith('cron:')) {
-    return {
-      id: agentId,
-      status: recent ? 'working' : 'idle',
+      status: recent ? 'idle' : 'idle',
+      modeHint: 'idle',
+      currentTask: 'Heartbeat / monitoring loop',
+      updatedAt,
       lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
-      currentTask: label,
     };
   }
 
-  if (meta.chatType === 'direct' || provider === 'discord' || provider === 'slack' || provider === 'webchat') {
+  const isDirectConversation = keyLower.includes(':direct:') || (meta.chatType === 'direct' && target !== 'heartbeat');
+  if (isDirectConversation) {
+    const withChairman = /shadowstarrk|chairman|1475480273897652336/.test(descriptor);
     return {
-      id: agentId,
       status: recent ? 'working' : 'idle',
-      lastSeen: new Date(updatedAt).toISOString(),
-      currentTask: `Conversation: ${provider}`,
+      modeHint: 'conversation',
+      currentTask: withChairman ? 'Direct with Chairman' : `Direct conversation${provider ? ` · ${provider}` : ''}`,
+      updatedAt,
+      lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
     };
   }
 
-  if (provider === 'event' || provider === 'webhook' || target === 'briefings' || target === 'global-investments') {
+  if (meta.chatType === 'channel' || provider === 'discord' || provider === 'slack' || provider === 'webchat') {
     return {
-      id: agentId,
       status: recent ? 'working' : 'idle',
-      lastSeen: new Date(updatedAt).toISOString(),
-      currentTask: `Event: ${label || provider}`,
+      modeHint: 'conversation',
+      currentTask: label ? `Channel response · ${normalizeTaskLabel(label)}` : 'Channel response',
+      updatedAt,
+      lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
+    };
+  }
+
+  if ((label || '').toLowerCase().startsWith('cron:')) {
+    return {
+      status: recent ? 'working' : 'idle',
+      modeHint: 'cron',
+      currentTask: buildWorkstreamLabel(agent, (label || '').replace(/^cron:/i, '')),
+      updatedAt,
+      lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
+    };
+  }
+
+  if (provider === 'event' || provider === 'webhook' || /(alert|trigger|signal|risk|incident)/.test(descriptor)) {
+    return {
+      status: recent ? 'working' : 'idle',
+      modeHint: 'event',
+      currentTask: label ? normalizeTaskLabel(label) : 'Event response',
+      updatedAt,
+      lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
     };
   }
 
   return {
-    id: agentId,
     status: recent ? 'working' : 'idle',
+    modeHint: recent ? 'background' : 'idle',
+    currentTask: recent ? 'Autonomous background work' : 'Standing by on assigned floor',
+    updatedAt,
     lastSeen: updatedAt ? new Date(updatedAt).toISOString() : undefined,
-    currentTask: 'Autonomous background work',
   };
 }
 
-function inferFromCron(agentId: string, cronJob: CronJob | undefined): Partial<AgentState> | null {
-  if (!cronJob?.state?.lastRunAtMs) return null;
-  const ageMs = Date.now() - cronJob.state.lastRunAtMs;
-  if (ageMs > RECENT_JOB_WINDOW_MS) return null;
+function buildState(agent: AgentDef, sessionActivity: DerivedActivity, cronActivities: WorkstreamActivity[]): AgentState {
+  const latestWorkstream = cronActivities[0];
+  const directConversation = sessionActivity.modeHint === 'conversation' && sessionActivity.status === 'working';
+  const sessionActive = sessionActivity.status === 'working' || sessionActivity.status === 'waiting';
+  const sessionIsMeaningful = sessionActivity.modeHint !== 'idle';
 
-  const isEvent = cronJob.payload?.kind === 'systemEvent';
-  const failed = cronJob.state.lastStatus === 'error';
-  const destination = cronJob.delivery?.channel ? ` -> ${cronJob.delivery.channel}` : '';
+  let primary = sessionActivity;
+  if (latestWorkstream) {
+    const cronAsState: DerivedActivity = {
+      status: latestWorkstream.kind === 'blocked' ? 'waiting' : 'working',
+      modeHint: latestWorkstream.kind,
+      currentTask: latestWorkstream.label,
+      updatedAt: latestWorkstream.updatedAt,
+      lastSeen: new Date(latestWorkstream.updatedAt).toISOString(),
+    };
+
+    if (!sessionIsMeaningful || !sessionActive) {
+      primary = cronAsState;
+    } else if (directConversation) {
+      primary = sessionActivity;
+    } else if (sessionActivity.modeHint === 'blocked' && sessionActivity.updatedAt >= cronAsState.updatedAt) {
+      primary = sessionActivity;
+    } else if (cronAsState.updatedAt > sessionActivity.updatedAt + CONVERSATION_PRIORITY_BOOST_MS) {
+      primary = cronAsState;
+    }
+  }
+
+  const activeWorkstreams = cronActivities.map((workstream) => workstream.label);
+  const collapsedSummary = directConversation && activeWorkstreams.length > 0
+    ? `${sessionActivity.currentTask} · ${activeWorkstreams.length} active workstream${activeWorkstreams.length === 1 ? '' : 's'}`
+    : primary.currentTask;
+
   return {
-    id: agentId,
-    status: failed ? 'waiting' : 'working',
-    lastSeen: new Date(cronJob.state.lastRunAtMs).toISOString(),
-    currentTask: `${failed ? 'Blocked' : isEvent ? 'Event' : 'Cron'}: ${cronJob.name || 'scheduled job'}${destination}`,
+    id: agent.id,
+    status: primary.status,
+    model: agent.model,
+    lastSeen: primary.lastSeen,
+    currentTask: collapsedSummary,
+    modeHint: primary.modeHint,
+    activeWorkstreams,
   };
 }
 
 async function buildStates(): Promise<AgentState[]> {
-  const cronByAgent = await loadLatestCronJobs();
+  const cronByAgent = await loadRecentCronJobs();
 
-  return Promise.all(AGENTS.map(async (agent) => {
-    const sessionMeta = await loadLatestSession(agent.id);
-    const sessionState = inferFromSession(agent.id, sessionMeta);
-    const cronState = inferFromCron(agent.id, cronByAgent[agent.id]);
-
-    const preferred = cronState ?? sessionState;
-
-    return {
-      id: agent.id,
-      status: preferred.status ?? 'idle',
-      model: agent.model,
-      lastSeen: preferred.lastSeen,
-      currentTask: preferred.currentTask,
-    } satisfies AgentState;
-  }));
+  return Promise.all(
+    AGENTS.map(async (agent) => {
+      const sessionMeta = await loadLatestSession(agent.id);
+      const sessionActivity = deriveSessionActivity(agent, sessionMeta);
+      const cronActivities = deriveCronActivities(agent, cronByAgent[agent.id] ?? []);
+      return buildState(agent, sessionActivity, cronActivities);
+    }),
+  );
 }
 
 async function poll() {
@@ -209,20 +414,22 @@ async function poll() {
     if (isHealthy) {
       currentStates = await buildStates();
     } else {
-      currentStates = AGENTS.map(a => ({
+      currentStates = AGENTS.map((a) => ({
         id: a.id,
         status: 'error' as AgentStatus,
         model: a.model,
+        modeHint: 'blocked' as AgentModeHint,
         currentTask: 'Gateway unhealthy',
       }));
     }
 
     notify();
   } catch {
-    currentStates = AGENTS.map(a => ({
+    currentStates = AGENTS.map((a) => ({
       id: a.id,
       status: 'offline' as AgentStatus,
       model: a.model,
+      modeHint: 'blocked' as AgentModeHint,
       currentTask: 'Gateway unreachable',
     }));
     notify();
@@ -231,7 +438,11 @@ async function poll() {
 
 function notify() {
   for (const cb of listeners) {
-    try { cb(currentStates); } catch {}
+    try {
+      cb(currentStates);
+    } catch {
+      // Ignore listener failures.
+    }
   }
 }
 
@@ -244,5 +455,8 @@ export function startPolling() {
 }
 
 export function stopPolling() {
-  if (timer) { clearInterval(timer); timer = null; }
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
 }

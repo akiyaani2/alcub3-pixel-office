@@ -12,6 +12,7 @@ interface AgentInfo {
   task?: string
   status: string
   mode: WorkMode
+  activeWorkstreams?: string[]
 }
 
 interface AgentHoverCardProps {
@@ -60,9 +61,9 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
         left,
         top,
         zIndex: 70,
-        width: 250,
+        width: 290,
         padding: 10,
-        background: 'rgba(8, 12, 22, 0.92)',
+        background: 'rgba(8, 12, 22, 0.94)',
         border: `2px solid ${modeColor(info.mode)}`,
         boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
         pointerEvents: 'none',
@@ -86,6 +87,27 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
       <div style={{ fontSize: 13, color: 'rgba(229,236,247,0.9)', marginTop: 8, lineHeight: 1.4 }}>
         {info.task || 'Standing by on assigned floor.'}
       </div>
+      {info.activeWorkstreams && info.activeWorkstreams.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 12, color: '#8fb0de', marginBottom: 6 }}>Active workstreams</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {info.activeWorkstreams.slice(0, 4).map((workstream) => (
+              <div
+                key={workstream}
+                style={{
+                  fontSize: 12,
+                  color: '#dfe8f7',
+                  background: 'rgba(255,255,255,0.04)',
+                  borderLeft: `2px solid ${modeColor(info.mode)}`,
+                  padding: '4px 6px',
+                }}
+              >
+                {workstream}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

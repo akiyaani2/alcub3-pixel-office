@@ -47,6 +47,7 @@ export interface AgentDef {
   division: string
   zone: string
   model: string
+  teamAliases?: Record<string, string>
 }
 
 export interface AgentState {
@@ -55,6 +56,8 @@ export interface AgentState {
   lastSeen?: string
   currentTask?: string
   model?: string
+  modeHint?: 'conversation' | 'cron' | 'event' | 'background' | 'idle' | 'blocked'
+  activeWorkstreams?: string[]
 }
 
 export interface ServerMeta {
@@ -80,7 +83,6 @@ export interface ExtensionMessageState {
   serverMeta?: ServerMeta
 }
 
-// Map agent string IDs to numeric IDs for the pixel engine
 const agentIdMap = new Map<string, number>()
 let nextId = 1
 
@@ -89,6 +91,34 @@ function getNumericId(agentId: string): number {
     agentIdMap.set(agentId, nextId++)
   }
   return agentIdMap.get(agentId)!
+}
+
+function toolForState(state: AgentState): string {
+  switch (state.modeHint) {
+    case 'conversation':
+      return 'Direct'
+    case 'cron':
+      return 'Scheduled'
+    case 'event':
+      return 'Alert'
+    case 'background':
+      return 'Research'
+    case 'blocked':
+      return 'Hold'
+    default:
+      return 'Write'
+  }
+}
+
+function buildToolActivities(state: AgentState): ToolActivity[] {
+  const activities: ToolActivity[] = []
+  if (state.currentTask) {
+    activities.push({ toolId: 'primary', status: state.currentTask, done: false })
+  }
+  ;(state.activeWorkstreams || []).slice(0, 3).forEach((workstream, index) => {
+    activities.push({ toolId: `stream-${index + 1}`, status: workstream, done: false })
+  })
+  return activities
 }
 
 export function useExtensionMessages(
@@ -132,7 +162,6 @@ export function useExtensionMessages(
       const os = getOfficeState()
 
       if (msg.type === 'state') {
-        // Main state update from server
         const defs = msg.defs as AgentDef[] | undefined
         const states = msg.agents as AgentState[]
 
@@ -140,14 +169,11 @@ export function useExtensionMessages(
           agentDefsRef.current = defs
           setAgentDefs(defs)
 
-          // Initialize layout on first defs received
           if (!layoutReadyRef.current) {
-            // Load default layout
             onLayoutLoaded?.(os.getLayout())
             layoutReadyRef.current = true
             setLayoutReady(true)
 
-            // Add all agents as characters
             const numericIds: number[] = []
             for (const def of defs) {
               const nid = getNumericId(def.id)
@@ -161,7 +187,6 @@ export function useExtensionMessages(
         if (states) {
           setAgentStates(states)
 
-          // Update agent statuses and tool states in the office
           const newStatuses: Record<number, string> = {}
           const newTools: Record<number, ToolActivity[]> = {}
 
@@ -170,20 +195,23 @@ export function useExtensionMessages(
 
             if (state.status === 'working') {
               os.setAgentActive(nid, true)
-              os.setAgentTool(nid, 'Write') // typing animation
-              newTools[nid] = [{ toolId: 'session', status: state.currentTask || 'Active', done: false }]
+              os.clearPermissionBubble(nid)
+              os.setAgentTool(nid, toolForState(state))
+              newTools[nid] = buildToolActivities(state)
             } else if (state.status === 'waiting') {
               os.setAgentActive(nid, false)
-              os.setAgentTool(nid, 'Read') // reading animation
+              os.setAgentTool(nid, 'Hold')
+              os.showPermissionBubble(nid)
               newStatuses[nid] = 'waiting'
+              newTools[nid] = buildToolActivities(state)
             } else if (state.status === 'error') {
               os.setAgentActive(nid, false)
               os.setAgentTool(nid, null)
-              os.showPermissionBubble(nid) // amber dots for error
+              os.showPermissionBubble(nid)
               newStatuses[nid] = 'error'
             } else {
-              // idle or offline
               os.setAgentActive(nid, false)
+              os.clearPermissionBubble(nid)
               os.setAgentTool(nid, null)
             }
           }

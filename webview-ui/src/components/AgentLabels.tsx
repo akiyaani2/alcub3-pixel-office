@@ -1,28 +1,39 @@
 import { useState, useEffect } from 'react'
+import type { RefObject } from 'react'
 import type { OfficeState } from '../office/engine/officeState.js'
-import type { SubagentCharacter } from '../hooks/useExtensionMessages.js'
 import { TILE_SIZE, CharacterState } from '../office/types.js'
+import type { WorkMode } from '../hq/types.js'
+import { modeColor } from '../hq/workModes.js'
+
+interface AgentLabelInfo {
+  name: string
+  title: string
+  division: string
+  status: string
+  mode: WorkMode
+  task?: string
+  activeWorkstreams?: string[]
+}
 
 interface AgentLabelsProps {
   officeState: OfficeState
-  agents: number[]
-  agentStatuses: Record<number, string>
-  containerRef: React.RefObject<HTMLDivElement | null>
+  visibleAgents: number[]
+  agentInfo: Record<number, AgentLabelInfo>
+  containerRef: RefObject<HTMLDivElement | null>
   zoom: number
-  panRef: React.RefObject<{ x: number; y: number }>
-  subagentCharacters: SubagentCharacter[]
+  panRef: RefObject<{ x: number; y: number }>
 }
 
 export function AgentLabels({
   officeState,
-  agents,
-  agentStatuses,
+  visibleAgents,
+  agentInfo,
   containerRef,
   zoom,
   panRef,
-  subagentCharacters,
 }: AgentLabelsProps) {
   const [, setTick] = useState(0)
+
   useEffect(() => {
     let rafId = 0
     const tick = () => {
@@ -37,7 +48,6 @@ export function AgentLabels({
   if (!el) return null
   const rect = el.getBoundingClientRect()
   const dpr = window.devicePixelRatio || 1
-  // Compute device pixel offset (same math as renderFrame, including pan)
   const canvasW = Math.round(rect.width * dpr)
   const canvasH = Math.round(rect.height * dpr)
   const layout = officeState.getLayout()
@@ -46,39 +56,18 @@ export function AgentLabels({
   const deviceOffsetX = Math.floor((canvasW - mapW) / 2) + Math.round(panRef.current.x)
   const deviceOffsetY = Math.floor((canvasH - mapH) / 2) + Math.round(panRef.current.y)
 
-  // Build sub-agent label lookup
-  const subLabelMap = new Map<number, string>()
-  for (const sub of subagentCharacters) {
-    subLabelMap.set(sub.id, sub.label)
-  }
-
-  // All character IDs to render labels for (regular agents + sub-agents)
-  const allIds = [...agents, ...subagentCharacters.map((s) => s.id)]
-
   return (
     <>
-      {allIds.map((id) => {
+      {visibleAgents.map((id) => {
         const ch = officeState.characters.get(id)
-        if (!ch) return null
+        const info = agentInfo[id]
+        if (!ch || !info) return null
 
-        // Character position: device pixels → CSS pixels (follow sitting offset)
         const sittingOffset = ch.state === CharacterState.TYPE ? 6 : 0
         const screenX = (deviceOffsetX + ch.x * zoom) / dpr
         const screenY = (deviceOffsetY + (ch.y + sittingOffset - 24) * zoom) / dpr
-
-        const status = agentStatuses[id]
-        const isWaiting = status === 'waiting'
-        const isActive = ch.isActive
-        const isSub = ch.isSubagent
-
-        let dotColor = 'transparent'
-        if (isWaiting) {
-          dotColor = 'var(--vscode-charts-yellow, #cca700)'
-        } else if (isActive) {
-          dotColor = 'var(--vscode-charts-blue, #3794ff)'
-        }
-
-        const labelText = subLabelMap.get(id) || `Agent #${id}`
+        const isActive = info.mode !== 'idle'
+        const accent = modeColor(info.mode)
 
         return (
           <div
@@ -91,38 +80,44 @@ export function AgentLabels({
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
+              gap: 2,
               pointerEvents: 'none',
-              zIndex: 40,
+              zIndex: 44,
             }}
           >
-            {dotColor !== 'transparent' && (
-              <span
-                className={isActive && !isWaiting ? 'pixel-agents-pulse' : undefined}
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  background: dotColor,
-                  marginBottom: 2,
-                }}
-              />
-            )}
-            <span
+            <div
               style={{
-                fontSize: isSub ? '16px' : '18px',
-                fontStyle: isSub ? 'italic' : undefined,
-                color: 'var(--vscode-foreground)',
-                background: 'rgba(30,30,46,0.7)',
-                padding: '1px 4px',
-                borderRadius: 2,
+                padding: '2px 6px',
+                background: 'rgba(5, 9, 18, 0.86)',
+                border: `1px solid ${isActive ? accent : 'rgba(255,255,255,0.12)'}`,
+                color: '#edf3ff',
+                fontSize: 12,
+                lineHeight: 1.2,
                 whiteSpace: 'nowrap',
-                maxWidth: isSub ? 120 : undefined,
-                overflow: isSub ? 'hidden' : undefined,
-                textOverflow: isSub ? 'ellipsis' : undefined,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.28)',
               }}
             >
-              {labelText}
-            </span>
+              {info.name}
+            </div>
+            {isActive && (
+              <div
+                style={{
+                  maxWidth: 160,
+                  padding: '1px 5px',
+                  background: 'rgba(5, 9, 18, 0.72)',
+                  border: `1px solid ${accent}`,
+                  color: '#b9cae6',
+                  fontSize: 10,
+                  lineHeight: 1.2,
+                  textAlign: 'center',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {(info.activeWorkstreams && info.activeWorkstreams.length > 0 ? info.activeWorkstreams[0] : info.task) || info.title}
+              </div>
+            )}
           </div>
         )
       })}
