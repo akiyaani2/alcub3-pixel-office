@@ -29,6 +29,8 @@ import { pickFocusAgentId } from './components/focusAgent.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
 import type { ActivityZone, RenderMode, WorkMode } from './hq/types.js'
+import { getCatalogEntry } from './office/layout/furnitureCatalog.js'
+import { isWalkable } from './office/layout/tileMap.js'
 
 const officeStateRef = { current: null as OfficeState | null }
 const editorState = new EditorState()
@@ -179,11 +181,70 @@ function pickActivityZone(currentFloor: ReturnType<typeof getFloorById>, info: A
   const zones = currentFloor.activityZones
   if (zones.length === 0 || info.mode === 'idle') return null
 
+  if ((info.mode === 'conversation' || (info.supportingAgents?.length ?? 0) > 0) && zones.length > 1) {
+    const meetingZone = zones.find((zone) => /brief|review|coordination|planning|command/i.test(`${zone.label} ${zone.id}`))
+    if (meetingZone) return meetingZone
+  }
+
   const exact = zones.find((zone) => matchesZone(zone, info))
   if (exact) return exact
 
   const byMode = zones.find((zone) => !zone.modes || zone.modes.includes(info.mode))
   return byMode ?? zones[0] ?? null
+}
+
+function pickDestinationTile(
+  officeState: OfficeState,
+  currentFloor: ReturnType<typeof getFloorById>,
+  zone: ActivityZone,
+  _info: AgentInfo,
+): { col: number; row: number; label: string } {
+  const preferWhiteboard = /risk|brief|review|plan|intel|map|coordination|command/i.test(`${zone.label} ${zone.id}`)
+  const preferCooler = /lounge|refresh/i.test(`${zone.label} ${zone.id}`)
+  const preferDesk = !preferWhiteboard && !preferCooler
+
+  const layout = currentFloor.layout
+  const candidates = layout.furniture
+    .map((item) => ({ item, entry: getCatalogEntry(item.type) }))
+    .filter((candidate) => candidate.entry)
+    .filter(({ item, entry }) => {
+      const label = `${entry?.label ?? ''} ${item.type}`.toLowerCase()
+      if (preferWhiteboard) return label.includes('whiteboard')
+      if (preferCooler) return label.includes('cooler')
+      if (preferDesk) return Boolean(entry?.isDesk || label.includes('pc') || label.includes('desk'))
+      return true
+    })
+    .sort((left, right) => {
+      const leftDistance = Math.abs(left.item.col - zone.col) + Math.abs(left.item.row - zone.row)
+      const rightDistance = Math.abs(right.item.col - zone.col) + Math.abs(right.item.row - zone.row)
+      return leftDistance - rightDistance
+    })
+
+  for (const { item, entry } of candidates) {
+    if (!entry) continue
+    const options: Array<{ col: number; row: number }> = []
+    for (let dr = -1; dr <= entry.footprintH; dr++) {
+      for (let dc = -1; dc <= entry.footprintW; dc++) {
+        const col = item.col + dc
+        const row = item.row + dr
+        const onPerimeter = dr === -1 || dc === -1 || dr === entry.footprintH || dc === entry.footprintW
+        if (!onPerimeter) continue
+        if (!isWalkable(col, row, officeState.tileMap, officeState.blockedTiles)) continue
+        options.push({ col, row })
+      }
+    }
+
+    if (options.length > 0) {
+      options.sort((left, right) => {
+        const leftDistance = Math.abs(left.col - zone.col) + Math.abs(left.row - zone.row)
+        const rightDistance = Math.abs(right.col - zone.col) + Math.abs(right.row - zone.row)
+        return leftDistance - rightDistance
+      })
+      return { ...options[0], label: `${zone.label} · ${entry.label}` }
+    }
+  }
+
+  return { col: zone.col, row: zone.row, label: zone.label }
 }
 
 const actionBarBtnStyle: React.CSSProperties = {
@@ -540,7 +601,8 @@ function App() {
       if (!info) return
       const zone = pickActivityZone(currentFloor, info)
       if (zone) {
-        officeState.setAgentDestination(numericId, zone.col, zone.row, zone.label)
+        const destination = pickDestinationTile(officeState, currentFloor, zone, info)
+        officeState.setAgentDestination(numericId, destination.col, destination.row, destination.label)
       } else {
         officeState.clearAgentDestination(numericId)
       }
@@ -672,7 +734,7 @@ function App() {
           zoom={editor.zoom}
           onZoomChange={editor.handleZoomChange}
           panRef={editor.panRef}
-          interactive={uiPrefs.renderMode === 'flat'}
+          interactive
         />
 
         <EscalationTrails
