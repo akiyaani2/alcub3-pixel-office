@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { AGENTS } from './agents.js';
 import { startPolling, getStates, onStateChange } from './openclawPoller.js';
-import { getIntercomHistory, getOpsSnapshot, sendA2ATask, sendIntercomMessage } from './runtimeOps.js';
+import { getAgentSessionMirrors, getIntercomHistory, getLiveSessionSnapshot, getOpsSnapshot, sendA2ATask, sendIntercomMessage } from './runtimeOps.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3456', 10);
@@ -64,6 +64,36 @@ app.get('/api/intercom/history', async (req, res) => {
     res.json({ agentId, history });
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : 'intercom history failed' });
+  }
+});
+
+app.get('/api/agent/transcript', async (req, res) => {
+  const agentId = typeof req.query.agent === 'string' ? req.query.agent.trim() : '';
+  const limitRaw = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 3;
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(limitRaw, 8)) : 3;
+  if (!agentId) {
+    res.status(400).json({ error: 'agent query param is required' });
+    return;
+  }
+  try {
+    const sessions = await getAgentSessionMirrors(agentId, limit);
+    res.json({ agentId, sessions });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'agent transcript failed' });
+  }
+});
+
+app.get('/api/agent/live', async (req, res) => {
+  const agentId = typeof req.query.agent === 'string' ? req.query.agent.trim() : '';
+  if (!agentId) {
+    res.status(400).json({ error: 'agent query param is required' });
+    return;
+  }
+  try {
+    const snapshot = await getLiveSessionSnapshot(agentId);
+    res.json({ agentId, snapshot });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'live session failed' });
   }
 });
 

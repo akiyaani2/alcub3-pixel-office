@@ -40,6 +40,35 @@ export interface OpsSnapshot {
   byAgent: Record<string, AgentOpsMetrics>;
 }
 
+export interface SessionTranscriptItem {
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+}
+
+export interface AgentSessionMirror {
+  sessionKey: string;
+  provider: string;
+  surface: string;
+  chatType: string;
+  label: string;
+  updatedAt?: string;
+  sessionFile?: string | null;
+  transcript: SessionTranscriptItem[];
+}
+
+export interface LiveSessionSnapshot {
+  agentId: string;
+  sessionKey: string;
+  provider: string;
+  chatType: string;
+  updatedAt?: string;
+  label: string;
+  text: string;
+  role: 'assistant' | 'user' | 'none';
+  isLive: boolean;
+}
+
 async function loadPendingInboxCounts(): Promise<Record<string, number>> {
   try {
     const script = `
@@ -63,6 +92,101 @@ async function readSessions(agentId: string): Promise<Record<string, { updatedAt
     return JSON.parse(raw) as Record<string, { updatedAt?: number; abortedLastRun?: boolean | null }>;
   } catch {
     return null;
+  }
+}
+
+interface StoredSessionMeta {
+  updatedAt?: number;
+  chatType?: string;
+  label?: string | null;
+  lastTo?: string | null;
+  sessionFile?: string | null;
+  origin?: { provider?: string; label?: string; from?: string; to?: string; surface?: string; chatType?: string; accountId?: string } | null;
+  deliveryContext?: { channel?: string; to?: string; accountId?: string } | null;
+}
+
+async function readSessionIndex(agentId: string): Promise<Record<string, StoredSessionMeta>> {
+  try {
+    const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
+    const raw = await readFile(filePath, 'utf8');
+    return JSON.parse(raw) as Record<string, StoredSessionMeta>;
+  } catch {
+    return {};
+  }
+}
+
+function isRelevantSession(meta: StoredSessionMeta, key: string): boolean {
+  const provider = meta.origin?.provider ?? meta.deliveryContext?.channel ?? '';
+  const target = meta.lastTo ?? meta.deliveryContext?.to ?? meta.origin?.to ?? '';
+  const label = (meta.label ?? meta.origin?.label ?? '').toLowerCase();
+  const lowerKey = key.toLowerCase();
+  if (provider === 'heartbeat' || target === 'heartbeat') return false;
+  if (label.startsWith('cron: wake-')) return false;
+  if (lowerKey.includes(':cron:')) return false;
+  return Boolean(meta.sessionFile);
+}
+
+function extractTextBlocks(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  const blocks: string[] = [];
+  for (const block of content as Array<Record<string, unknown>>) {
+    if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+      blocks.push(block.text.trim());
+    }
+  }
+  return blocks;
+}
+
+async function readTranscriptFromJsonl(sessionFile: string, limit = 24): Promise<SessionTranscriptItem[]> {
+  try {
+    const raw = await readFile(sessionFile, 'utf8');
+    const lines = raw.split('\n').filter(Boolean);
+    const transcript: SessionTranscriptItem[] = [];
+    for (const line of lines) {
+      let record: any;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (record?.type !== 'message' || !record.message) continue;
+      const role = record.message.role;
+      if (role !== 'user' && role !== 'assistant') continue;
+      const texts = extractTextBlocks(record.message.content);
+      if (texts.length === 0) continue;
+      transcript.push({
+        role,
+        text: texts.join('\n\n'),
+        timestamp: record.timestamp ?? record.message.timestamp ?? new Date().toISOString(),
+      });
+    }
+    return transcript.slice(-limit);
+  } catch {
+    return [];
+  }
+}
+
+async function latestLiveMessage(sessionFile: string): Promise<Pick<LiveSessionSnapshot, 'text' | 'role'>> {
+  try {
+    const raw = await readFile(sessionFile, 'utf8');
+    const lines = raw.split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let record: any;
+      try {
+        record = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      if (record?.type !== 'message' || !record.message) continue;
+      const role = record.message.role;
+      if (role !== 'user' && role !== 'assistant') continue;
+      const texts = extractTextBlocks(record.message.content);
+      if (texts.length === 0) continue;
+      return { text: texts.join('\n\n'), role };
+    }
+    return { text: '', role: 'none' };
+  } catch {
+    return { text: '', role: 'none' };
   }
 }
 
@@ -181,4 +305,54 @@ print(json.dumps(items))
   } catch {
     return [];
   }
+}
+
+export async function getAgentSessionMirrors(agentId: string, limit = 3): Promise<AgentSessionMirror[]> {
+  const sessions = await readSessionIndex(agentId);
+  const candidates = Object.entries(sessions)
+    .filter(([key, meta]) => isRelevantSession(meta, key))
+    .sort((left, right) => (right[1].updatedAt ?? 0) - (left[1].updatedAt ?? 0))
+    .slice(0, limit);
+
+  const mirrors: AgentSessionMirror[] = [];
+  for (const [sessionKey, meta] of candidates) {
+    const transcript = meta.sessionFile ? await readTranscriptFromJsonl(meta.sessionFile, 30) : [];
+    mirrors.push({
+      sessionKey,
+      provider: meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session',
+      surface: meta.origin?.surface ?? meta.deliveryContext?.channel ?? 'session',
+      chatType: meta.chatType ?? meta.origin?.chatType ?? 'direct',
+      label: meta.label ?? meta.origin?.label ?? sessionKey,
+      updatedAt: meta.updatedAt ? new Date(meta.updatedAt).toISOString() : undefined,
+      sessionFile: meta.sessionFile,
+      transcript,
+    });
+  }
+
+  return mirrors;
+}
+
+export async function getLiveSessionSnapshot(agentId: string): Promise<LiveSessionSnapshot | null> {
+  const sessions = await readSessionIndex(agentId);
+  const candidate = Object.entries(sessions)
+    .filter(([key, meta]) => isRelevantSession(meta, key))
+    .sort((left, right) => (right[1].updatedAt ?? 0) - (left[1].updatedAt ?? 0))[0];
+
+  if (!candidate) return null;
+
+  const [sessionKey, meta] = candidate;
+  if (!meta.sessionFile) return null;
+  const latest = await latestLiveMessage(meta.sessionFile);
+  const updatedAt = meta.updatedAt ? new Date(meta.updatedAt).toISOString() : undefined;
+  return {
+    agentId,
+    sessionKey,
+    provider: meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session',
+    chatType: meta.chatType ?? meta.origin?.chatType ?? 'direct',
+    updatedAt,
+    label: meta.label ?? meta.origin?.label ?? sessionKey,
+    text: latest.text,
+    role: latest.role,
+    isLive: Boolean(meta.updatedAt && Date.now() - meta.updatedAt <= 5 * 60 * 1000),
+  };
 }

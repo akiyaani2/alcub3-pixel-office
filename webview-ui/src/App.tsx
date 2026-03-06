@@ -21,6 +21,7 @@ import { AgentHoverCard } from './components/AgentHoverCard.js'
 import { CommandHud } from './components/CommandHud.js'
 import { LeaderFocusPanel } from './components/LeaderFocusPanel.js'
 import { LeaderPods } from './components/LeaderPods.js'
+import { DivisionSupportPods } from './components/DivisionSupportPods.js'
 import { EscalationTrails } from './components/EscalationTrails.js'
 import { AgentCommandConsole } from './components/AgentCommandConsole.js'
 import { SubagentLifecycleBeacons } from './components/SubagentLifecycleBeacons.js'
@@ -678,7 +679,7 @@ function App() {
   }
 
   return (
-    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', background: 'radial-gradient(circle at top, rgba(68,96,148,0.18), transparent 40%), #050912' }}>
+    <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden', background: 'radial-gradient(circle at top, rgba(246,196,99,0.12), transparent 18%), radial-gradient(circle at 20% 24%, rgba(97,211,255,0.13), transparent 22%), radial-gradient(circle at 80% 22%, rgba(127,227,178,0.10), transparent 20%), linear-gradient(180deg, #07101d 0%, #050912 44%, #03070d 100%)' }}>
       <style>{`
         @keyframes pixel-agents-pulse {
           0%, 100% { opacity: 1; }
@@ -696,6 +697,23 @@ function App() {
         .pixel-office-trail-flow { animation: pixel-office-trail-flow 1.8s linear infinite; }
         .pixel-office-beacon { animation: pixel-office-beacon 1.6s ease-in-out infinite; transform-origin: center; }
       `}</style>
+      <div style={{
+        position: 'absolute',
+        inset: 0,
+        background: 'linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(180deg, rgba(255,255,255,0.015) 1px, transparent 1px)',
+        backgroundSize: '84px 84px',
+        opacity: 0.18,
+        pointerEvents: 'none',
+        zIndex: 2,
+      }} />
+      <div style={{
+        position: 'absolute',
+        inset: 0,
+        background: 'linear-gradient(135deg, rgba(246,196,99,0.06), transparent 24%, transparent 76%, rgba(97,211,255,0.05))',
+        mixBlendMode: 'screen',
+        pointerEvents: 'none',
+        zIndex: 3,
+      }} />
 
       <CommandHud
         currentFloor={currentFloor}
@@ -782,6 +800,7 @@ function App() {
           />
         )}
         <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        <DivisionSupportPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
         <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
         <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
         <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />

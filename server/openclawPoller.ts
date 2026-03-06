@@ -10,10 +10,10 @@ const execAsync = promisify(exec);
 const POLL_INTERVAL = 5000;
 const WORKSPACE_ROOT = path.resolve(process.cwd(), '..');
 const CRON_JOBS_PATH = path.join(process.env.HOME || '', '.openclaw', 'cron', 'jobs.json');
-const ACTIVE_WINDOW_MS = 45 * 60 * 1000;
-const RECENT_JOB_WINDOW_MS = 30 * 60 * 1000;
-const SUPPORTING_WORKSTREAM_WINDOW_MS = 6 * 60 * 60 * 1000;
-const CONVERSATION_PRIORITY_BOOST_MS = 2 * 60 * 1000;
+const ACTIVE_WINDOW_MS = 20 * 60 * 1000;
+const RECENT_JOB_WINDOW_MS = 12 * 60 * 1000;
+const SUPPORTING_WORKSTREAM_WINDOW_MS = 90 * 60 * 1000;
+const CONVERSATION_PRIORITY_BOOST_MS = 60 * 1000;
 const ACRONYMS = new Set(['ai', 'api', 'bq', 'ci', 'cicd', 'cto', 'dm', 'eod', 'etl', 'gcs', 'gm', 'gpu', 'iam', 'ml', 'mvp', 'noc', 'ops', 'pnl', 'pr', 'qa', 'q1', 'q2', 'q3', 'q4', 'r&d', 'sdlc', 'sqlite', 'sre', 'svm', 'tpm', 'ui', 'ux']);
 const ROLE_PREFIXES = new Set(['vp', 'cvp', 'svp', 'director', 'manager']);
 
