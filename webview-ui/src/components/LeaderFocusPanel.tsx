@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import type { OfficeState } from '../office/engine/officeState.js'
 import type { WorkMode } from '../hq/types.js'
 import { modeColor, modeLabel } from '../hq/workModes.js'
+import { pickFocusAgentId } from './focusAgent.js'
 
 interface AgentInfo {
   name: string
@@ -13,6 +14,9 @@ interface AgentInfo {
   mode: WorkMode
   activeWorkstreams?: string[]
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentTimeoutCount?: number
   teamMembers?: string[]
 }
 
@@ -21,34 +25,6 @@ interface LeaderFocusPanelProps {
   agentInfo: Record<number, AgentInfo>
   visibleAgents: number[]
   containerRef: RefObject<HTMLDivElement | null>
-}
-
-function pickFocusAgentId(officeState: OfficeState, agentInfo: Record<number, AgentInfo>, visibleAgents: number[]): number | undefined {
-  if (officeState.hoveredAgentId) return officeState.hoveredAgentId
-  if (officeState.selectedAgentId) return officeState.selectedAgentId
-
-  const candidates = [...visibleAgents].sort((left, right) => {
-    const leftInfo = agentInfo[left]
-    const rightInfo = agentInfo[right]
-    const leftWeight = leftInfo?.mode === 'conversation' ? 0
-      : leftInfo?.mode === 'event' ? 1
-      : leftInfo?.mode === 'cron' ? 2
-      : leftInfo?.mode === 'background' ? 3
-      : leftInfo?.mode === 'blocked' ? 4
-      : 5
-    const rightWeight = rightInfo?.mode === 'conversation' ? 0
-      : rightInfo?.mode === 'event' ? 1
-      : rightInfo?.mode === 'cron' ? 2
-      : rightInfo?.mode === 'background' ? 3
-      : rightInfo?.mode === 'blocked' ? 4
-      : 5
-    return leftWeight - rightWeight
-  })
-
-  return candidates.find((id) => {
-    const info = agentInfo[id]
-    return info && info.name !== 'F.R.I.D.A.Y.' && (info.mode !== 'idle' || (info.activeWorkstreams?.length ?? 0) > 0)
-  }) ?? candidates.find((id) => agentInfo[id]?.name !== 'F.R.I.D.A.Y.') ?? candidates[0]
 }
 
 export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, containerRef }: LeaderFocusPanelProps) {
@@ -104,6 +80,18 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
           {modeLabel(info.mode)}
         </span>
         <span style={{ fontSize: 11, color: '#9db4d7' }}>{info.status.toUpperCase()}</span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Inbox {info.pendingInboxCount ?? 0}
+        </span>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Subagents {info.recentSubagentCount ?? 0}
+        </span>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Timeouts {info.recentTimeoutCount ?? 0}
+        </span>
       </div>
 
       <div style={{ marginTop: 10, fontSize: 13, color: '#e2eaf7', lineHeight: 1.45 }}>

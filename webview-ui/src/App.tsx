@@ -22,6 +22,7 @@ import { CommandHud } from './components/CommandHud.js'
 import { LeaderFocusPanel } from './components/LeaderFocusPanel.js'
 import { LeaderPods } from './components/LeaderPods.js'
 import { EscalationTrails } from './components/EscalationTrails.js'
+import { AgentCommandConsole } from './components/AgentCommandConsole.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
 import type { WorkMode } from './hq/types.js'
@@ -38,6 +39,9 @@ interface AgentInfo {
   mode: WorkMode
   activeWorkstreams?: string[]
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentTimeoutCount?: number
   teamMembers?: string[]
 }
 
@@ -50,6 +54,9 @@ interface AgentSummary {
   task?: string
   activeWorkstreams?: string[]
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentTimeoutCount?: number
 }
 
 const MODE_PRIORITY: Record<WorkMode, number> = {
@@ -165,6 +172,7 @@ function App() {
     agents, selectedAgent, agentTools, agentStatuses,
     subagentTools, subagentCharacters, layoutReady, loadedAssets,
     workspaceFolders, agentDefs, agentStates, serverMeta,
+    opsSnapshot,
   } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty)
 
   const [isDebugMode, setIsDebugMode] = useState(false)
@@ -202,6 +210,7 @@ function App() {
       const supportingAgents = (state?.supportingAgents && state.supportingAgents.length > 0)
         ? state.supportingAgents
         : inferSupportingAgents(state?.activeWorkstreams, def.teamMembers)
+      const ops = opsSnapshot?.byAgent?.[def.id]
       info[numericId] = {
         name: def.name,
         title: def.title,
@@ -211,11 +220,14 @@ function App() {
         mode,
         activeWorkstreams: state?.activeWorkstreams,
         supportingAgents,
+        pendingInboxCount: ops?.pendingInboxCount ?? 0,
+        recentSubagentCount: ops?.recentSubagentCount ?? 0,
+        recentTimeoutCount: ops?.recentTimeoutCount ?? 0,
         teamMembers: def.teamMembers,
       }
     })
     return info
-  }, [agentDefs, agentStates])
+  }, [agentDefs, agentStates, opsSnapshot])
 
   const stateByAgentId = useMemo(() => {
     const map: Record<string, { lastSeen?: string }> = {}
@@ -316,6 +328,9 @@ function App() {
         task: info.task,
         activeWorkstreams: info.activeWorkstreams,
         supportingAgents: info.supportingAgents,
+        pendingInboxCount: info.pendingInboxCount,
+        recentSubagentCount: info.recentSubagentCount,
+        recentTimeoutCount: info.recentTimeoutCount,
       })
     })
     return summaries
@@ -346,6 +361,9 @@ function App() {
         task: info.task,
         activeWorkstreams: info.activeWorkstreams,
         supportingAgents: info.supportingAgents,
+        pendingInboxCount: info.pendingInboxCount,
+        recentSubagentCount: info.recentSubagentCount,
+        recentTimeoutCount: info.recentTimeoutCount,
       })
     })
     return summaries.sort((left, right) => {
@@ -460,6 +478,7 @@ function App() {
         activeAgents={activeAgents}
         serverMeta={serverMeta}
         currentOrigin={window.location.origin}
+        opsSnapshot={opsSnapshot}
       />
 
       <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} />
@@ -496,6 +515,7 @@ function App() {
       <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} />
+      <AgentCommandConsole officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} />
 
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
 

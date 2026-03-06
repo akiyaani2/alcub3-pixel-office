@@ -14,6 +14,9 @@ interface AgentInfo {
   mode: WorkMode
   activeWorkstreams?: string[]
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentTimeoutCount?: number
   teamMembers?: string[]
 }
 
@@ -85,6 +88,17 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
           {modeLabel(info.mode)}
         </span>
         <span style={{ fontSize: 12, color: 'rgba(219,228,243,0.8)' }}>{info.status.toUpperCase()}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Inbox {info.pendingInboxCount ?? 0}
+        </span>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Subagents {info.recentSubagentCount ?? 0}
+        </span>
+        <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Timeouts {info.recentTimeoutCount ?? 0}
+        </span>
       </div>
       <div style={{ fontSize: 13, color: 'rgba(229,236,247,0.9)', marginTop: 8, lineHeight: 1.4 }}>
         {info.task || 'Standing by on assigned floor.'}

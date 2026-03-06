@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { ServerMeta } from '../hooks/useExtensionMessages.js'
+import type { OpsSnapshot, ServerMeta } from '../hooks/useExtensionMessages.js'
 import type { FloorDefinition, WorkMode } from '../hq/types.js'
 import { modeColor, modeLabel } from '../hq/workModes.js'
 
@@ -12,6 +12,9 @@ interface AgentSummary {
   task?: string
   activeWorkstreams?: string[]
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
+  pendingInboxCount?: number
+  recentSubagentCount?: number
+  recentTimeoutCount?: number
 }
 
 interface CommandHudProps {
@@ -23,6 +26,7 @@ interface CommandHudProps {
   activeAgents: AgentSummary[]
   serverMeta?: ServerMeta
   currentOrigin: string
+  opsSnapshot?: OpsSnapshot
 }
 
 function actionButtonStyle(accent: string): CSSProperties {
@@ -77,6 +81,11 @@ function renderAgentCard(agent: AgentSummary, compact = false) {
             ))}
           </div>
         )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 5 }}>
+          <div style={{ fontSize: 10, color: '#9fb2d0' }}>Inbox {agent.pendingInboxCount ?? 0}</div>
+          <div style={{ fontSize: 10, color: '#9fb2d0' }}>Subagents {agent.recentSubagentCount ?? 0}</div>
+          <div style={{ fontSize: 10, color: '#9fb2d0' }}>Timeouts {agent.recentTimeoutCount ?? 0}</div>
+        </div>
       </div>
     </div>
   )
@@ -91,6 +100,7 @@ export function CommandHud({
   activeAgents,
   serverMeta,
   currentOrigin,
+  opsSnapshot,
 }: CommandHudProps) {
   const publicUrl = serverMeta?.publicUrl || 'https://pixel-office.alcub3.com'
   const localUrl = serverMeta?.localUrl
@@ -144,6 +154,23 @@ export function CommandHud({
           </div>
         ))}
       </div>
+
+      {opsSnapshot && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 10 }}>
+          <div style={{ padding: '5px 6px', background: 'rgba(255,255,255,0.04)', border: `1px solid ${opsSnapshot.a2a.available ? '#5ac88c' : '#ff6b7a'}` }}>
+            <div style={{ fontSize: 11, color: opsSnapshot.a2a.available ? '#5ac88c' : '#ff6b7a' }}>A2A</div>
+            <div style={{ fontSize: 18 }}>{opsSnapshot.a2a.available ? 'Online' : 'Offline'}</div>
+          </div>
+          <div style={{ padding: '5px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(129, 159, 214, 0.4)' }}>
+            <div style={{ fontSize: 11, color: '#8ca6d4' }}>A2A Agents</div>
+            <div style={{ fontSize: 18 }}>{opsSnapshot.a2a.agentsRegistered}</div>
+          </div>
+          <div style={{ padding: '5px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(129, 159, 214, 0.4)' }}>
+            <div style={{ fontSize: 11, color: '#8ca6d4' }}>A2A Tasks</div>
+            <div style={{ fontSize: 18 }}>{opsSnapshot.a2a.tasksTotal}</div>
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
         {primaryOrigin !== publicOrigin && (

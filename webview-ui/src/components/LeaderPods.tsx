@@ -4,6 +4,7 @@ import type { OfficeState } from '../office/engine/officeState.js'
 import { TILE_SIZE, CharacterState } from '../office/types.js'
 import type { WorkMode } from '../hq/types.js'
 import { modeColor } from '../hq/workModes.js'
+import { pickFocusAgentId } from './focusAgent.js'
 
 interface AgentInfo {
   name: string
@@ -32,34 +33,6 @@ const OFFSETS = [
   { x: -92, y: -20 },
   { x: 92, y: -20 },
 ]
-
-function pickFocusAgentId(officeState: OfficeState, agentInfo: Record<number, AgentInfo>, visibleAgents: number[]): number | undefined {
-  if (officeState.hoveredAgentId) return officeState.hoveredAgentId
-  if (officeState.selectedAgentId) return officeState.selectedAgentId
-
-  const candidates = [...visibleAgents].sort((left, right) => {
-    const leftInfo = agentInfo[left]
-    const rightInfo = agentInfo[right]
-    const leftWeight = leftInfo?.mode === 'conversation' ? 0
-      : leftInfo?.mode === 'event' ? 1
-      : leftInfo?.mode === 'cron' ? 2
-      : leftInfo?.mode === 'background' ? 3
-      : leftInfo?.mode === 'blocked' ? 4
-      : 5
-    const rightWeight = rightInfo?.mode === 'conversation' ? 0
-      : rightInfo?.mode === 'event' ? 1
-      : rightInfo?.mode === 'cron' ? 2
-      : rightInfo?.mode === 'background' ? 3
-      : rightInfo?.mode === 'blocked' ? 4
-      : 5
-    return leftWeight - rightWeight
-  })
-
-  return candidates.find((id) => {
-    const info = agentInfo[id]
-    return info && info.name !== 'F.R.I.D.A.Y.' && (info.mode !== 'idle' || (info.activeWorkstreams?.length ?? 0) > 0)
-  }) ?? candidates.find((id) => agentInfo[id]?.name !== 'F.R.I.D.A.Y.') ?? candidates[0]
-}
 
 export function LeaderPods({ officeState, agentInfo, visibleAgents, containerRef, zoom, panRef }: LeaderPodsProps) {
   const [, forceTick] = useState(0)

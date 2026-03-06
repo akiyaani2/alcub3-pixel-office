@@ -66,6 +66,22 @@ export interface AgentState {
   }>
 }
 
+export interface AgentOpsMetrics {
+  pendingInboxCount: number
+  recentSubagentCount: number
+  recentTimeoutCount: number
+}
+
+export interface OpsSnapshot {
+  generatedAt: string
+  a2a: {
+    available: boolean
+    agentsRegistered: number
+    tasksTotal: number
+  }
+  byAgent: Record<string, AgentOpsMetrics>
+}
+
 export interface ServerMeta {
   appName: string
   publicUrl: string
@@ -87,6 +103,7 @@ export interface ExtensionMessageState {
   agentDefs: AgentDef[]
   agentStates: AgentState[]
   serverMeta?: ServerMeta
+  opsSnapshot?: OpsSnapshot
 }
 
 const agentIdMap = new Map<string, number>()
@@ -143,6 +160,7 @@ export function useExtensionMessages(
   const [agentDefs, setAgentDefs] = useState<AgentDef[]>([])
   const [agentStates, setAgentStates] = useState<AgentState[]>([])
   const [serverMeta, setServerMeta] = useState<ServerMeta | undefined>()
+  const [opsSnapshot, setOpsSnapshot] = useState<OpsSnapshot | undefined>()
 
   const layoutReadyRef = useRef(false)
   const agentDefsRef = useRef<AgentDef[]>([])
@@ -159,6 +177,30 @@ export function useExtensionMessages(
       .catch(() => {
         // Local UI still works without metadata.
       })
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const loadOps = () => {
+      fetch('/api/ops')
+        .then(async (response) => {
+          if (!response.ok) return undefined
+          return response.json() as Promise<OpsSnapshot>
+        })
+        .then((snapshot) => {
+          if (!cancelled && snapshot) setOpsSnapshot(snapshot)
+        })
+        .catch(() => {
+          // Ops snapshot is optional.
+        })
+    }
+
+    loadOps()
+    const timer = window.setInterval(loadOps, 15000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
   }, [])
 
   useEffect(() => {
@@ -270,5 +312,6 @@ export function useExtensionMessages(
     agentDefs,
     agentStates,
     serverMeta,
+    opsSnapshot,
   }
 }

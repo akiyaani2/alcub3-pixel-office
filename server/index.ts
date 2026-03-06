@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { AGENTS } from './agents.js';
 import { startPolling, getStates, onStateChange } from './openclawPoller.js';
+import { getOpsSnapshot, sendA2ATask, sendIntercomMessage } from './runtimeOps.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3456', 10);
@@ -13,6 +14,7 @@ const PUBLIC_URL = process.env.PIXEL_OFFICE_PUBLIC_URL || 'https://pixel-office.
 const WS_PUBLIC_URL = `${PUBLIC_URL.replace(/^http/, 'ws')}/ws`;
 
 const app = express();
+app.use(express.json());
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -38,6 +40,43 @@ app.get('/api/meta', (_req, res) => {
     localUrl: `http://localhost:${PORT}`,
     agentCount: AGENTS.length,
   });
+});
+
+app.get('/api/ops', async (_req, res) => {
+  try {
+    const snapshot = await getOpsSnapshot(AGENTS);
+    res.json(snapshot);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'ops snapshot failed' });
+  }
+});
+
+app.post('/api/intercom/send', async (req, res) => {
+  const { toAgent, subject, summary, body, priority } = req.body ?? {};
+  if (!toAgent || !subject || !summary) {
+    res.status(400).json({ error: 'toAgent, subject, and summary are required' });
+    return;
+  }
+  try {
+    const result = await sendIntercomMessage(String(toAgent), String(subject), String(summary), String(body ?? ''), String(priority ?? 'normal'));
+    res.status(201).json({ ok: true, ...result });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'send failed' });
+  }
+});
+
+app.post('/api/a2a/task', async (req, res) => {
+  const { toAgent, taskDescription, context, priority } = req.body ?? {};
+  if (!toAgent || !taskDescription) {
+    res.status(400).json({ error: 'toAgent and taskDescription are required' });
+    return;
+  }
+  try {
+    const result = await sendA2ATask(String(toAgent), String(taskDescription), String(context ?? ''), String(priority ?? 'normal'));
+    res.status(201).json({ ok: true, ...result });
+  } catch (error) {
+    res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'a2a task failed' });
+  }
 });
 
 // WebSocket: push state updates to connected clients
