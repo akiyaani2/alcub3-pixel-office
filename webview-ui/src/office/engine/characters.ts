@@ -78,6 +78,9 @@ export function createCharacter(
     matrixEffect: null,
     matrixEffectTimer: 0,
     matrixEffectSeeds: [],
+    destinationCol: undefined,
+    destinationRow: undefined,
+    destinationLabel: undefined,
   }
 }
 
@@ -90,6 +93,8 @@ export function updateCharacter(
   blockedTiles: Set<string>,
 ): void {
   ch.frameTimer += dt
+  const targetCol = ch.isActive ? ch.destinationCol : undefined
+  const targetRow = ch.isActive ? ch.destinationRow : undefined
 
   switch (ch.state) {
     case CharacterState.TYPE: {
@@ -120,6 +125,21 @@ export function updateCharacter(
       if (ch.seatTimer < 0) ch.seatTimer = 0 // clear turn-end sentinel
       // If became active, pathfind to seat
       if (ch.isActive) {
+        if (typeof targetCol === 'number' && typeof targetRow === 'number') {
+          const path = findPath(ch.tileCol, ch.tileRow, targetCol, targetRow, tileMap, blockedTiles)
+          if (path.length > 0) {
+            ch.path = path
+            ch.moveProgress = 0
+            ch.state = CharacterState.WALK
+            ch.frame = 0
+            ch.frameTimer = 0
+          } else {
+            ch.state = CharacterState.TYPE
+            ch.frame = 0
+            ch.frameTimer = 0
+          }
+          break
+        }
         if (!ch.seatId) {
           // No seat assigned — type in place
           ch.state = CharacterState.TYPE
@@ -195,7 +215,9 @@ export function updateCharacter(
         ch.y = center.y
 
         if (ch.isActive) {
-          if (!ch.seatId) {
+          if (typeof targetCol === 'number' && typeof targetRow === 'number') {
+            ch.state = CharacterState.TYPE
+          } else if (!ch.seatId) {
             // No seat — type in place
             ch.state = CharacterState.TYPE
           } else {
@@ -259,12 +281,17 @@ export function updateCharacter(
       }
 
       // If became active while wandering, repath to seat
-      if (ch.isActive && ch.seatId) {
-        const seat = seats.get(ch.seatId)
-        if (seat) {
+      if (ch.isActive) {
+        const desiredCol = typeof targetCol === 'number'
+          ? targetCol
+          : (ch.seatId ? seats.get(ch.seatId)?.seatCol : undefined)
+        const desiredRow = typeof targetRow === 'number'
+          ? targetRow
+          : (ch.seatId ? seats.get(ch.seatId)?.seatRow : undefined)
+        if (typeof desiredCol === 'number' && typeof desiredRow === 'number') {
           const lastStep = ch.path[ch.path.length - 1]
-          if (!lastStep || lastStep.col !== seat.seatCol || lastStep.row !== seat.seatRow) {
-            const newPath = findPath(ch.tileCol, ch.tileRow, seat.seatCol, seat.seatRow, tileMap, blockedTiles)
+          if (!lastStep || lastStep.col !== desiredCol || lastStep.row !== desiredRow) {
+            const newPath = findPath(ch.tileCol, ch.tileRow, desiredCol, desiredRow, tileMap, blockedTiles)
             if (newPath.length > 0) {
               ch.path = newPath
               ch.moveProgress = 0

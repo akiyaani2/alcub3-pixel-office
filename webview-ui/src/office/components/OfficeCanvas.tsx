@@ -26,9 +26,10 @@ interface OfficeCanvasProps {
   zoom: number
   onZoomChange: (zoom: number) => void
   panRef: React.MutableRefObject<{ x: number; y: number }>
+  interactive?: boolean
 }
 
-export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, onDragMove, editorTick: _editorTick, zoom, onZoomChange, panRef }: OfficeCanvasProps) {
+export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, onDragMove, editorTick: _editorTick, zoom, onZoomChange, panRef, interactive = true }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const offsetRef = useRef({ x: 0, y: 0 })
@@ -292,6 +293,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
+      if (!interactive) return
       // Handle middle-mouse panning
       if (isPanningRef.current) {
         const dpr = window.devicePixelRatio || 1
@@ -395,11 +397,12 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
       }
       officeState.hoveredAgentId = hitId
     },
-    [officeState, screenToWorld, screenToTile, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, panRef, hitTestDeleteButton, hitTestRotateButton, clampPan],
+    [officeState, screenToWorld, screenToTile, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, panRef, hitTestDeleteButton, hitTestRotateButton, clampPan, interactive],
   )
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
+      if (!interactive) return
       unlockAudio()
       // Middle mouse button (button 1) starts panning
       if (e.button === 1) {
@@ -483,11 +486,12 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         onEditorTileAction(tile.col, tile.row)
       }
     },
-    [officeState, isEditMode, editorState, screenToTile, screenToWorld, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, hitTestDeleteButton, hitTestRotateButton, panRef],
+    [officeState, isEditMode, editorState, screenToTile, screenToWorld, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, hitTestDeleteButton, hitTestRotateButton, panRef, interactive],
   )
 
   const handleMouseUp = useCallback(
     (e: React.MouseEvent) => {
+      if (!interactive) return
       if (e.button === 1) {
         isPanningRef.current = false
         const canvas = canvasRef.current
@@ -537,11 +541,12 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
       editorState.isDragging = false
       editorState.wallDragAdding = null
     },
-    [editorState, isEditMode, officeState, onDragMove, onEditorSelectionChange],
+    [editorState, isEditMode, officeState, onDragMove, onEditorSelectionChange, interactive],
   )
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
+      if (!interactive) return
       if (isEditMode) return // handled by mouseDown/mouseUp
       const pos = screenToWorld(e.clientX, e.clientY)
       if (!pos) return
@@ -602,10 +607,11 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         officeState.cameraFollowId = null
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, isEditMode],
+    [officeState, onClick, screenToWorld, screenToTile, isEditMode, interactive],
   )
 
   const handleMouseLeave = useCallback(() => {
+    if (!interactive) return
     isPanningRef.current = false
     isEraseDraggingRef.current = false
     editorState.isDragging = false
@@ -615,9 +621,10 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
     editorState.ghostRow = -1
     officeState.hoveredAgentId = null
     officeState.hoveredTile = null
-  }, [officeState, editorState])
+  }, [officeState, editorState, interactive])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    if (!interactive) return
     e.preventDefault()
     if (isEditMode) return
     // Right-click to walk selected agent to tile
@@ -627,11 +634,12 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         officeState.walkToTile(officeState.selectedAgentId, tile.col, tile.row)
       }
     }
-  }, [isEditMode, officeState, screenToTile])
+  }, [isEditMode, officeState, screenToTile, interactive])
 
   // Wheel: Ctrl+wheel to zoom, plain wheel/trackpad to pan
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
+      if (!interactive) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
         // Accumulate scroll delta, step zoom when threshold crossed
@@ -654,7 +662,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         )
       }
     },
-    [zoom, onZoomChange, officeState, panRef, clampPan],
+    [zoom, onZoomChange, officeState, panRef, clampPan, interactive],
   )
 
   // Prevent default middle-click browser behavior (auto-scroll)
@@ -671,6 +679,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         position: 'relative',
         overflow: 'hidden',
         background: '#1E1E2E',
+        pointerEvents: interactive ? 'auto' : 'none',
       }}
     >
       <canvas

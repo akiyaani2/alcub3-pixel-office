@@ -191,6 +191,13 @@ function buildPenthouse(): FloorDefinition {
       { id: 'briefing', label: 'Executive Briefing', col: 16, row: 11, tone: 'neutral' },
       { id: 'prototype', label: 'Prototype Lab', col: 16, row: 18, tone: 'engineering' },
     ],
+    activityZones: [
+      { id: 'command-deck', label: 'Command Deck', col: 20, row: 7, keywords: ['direct', 'chairman', 'command', 'mission', 'brief'], modes: ['conversation', 'event'] },
+      { id: 'friday-station', label: 'F.R.I.D.A.Y. Station', col: 6, row: 13, keywords: ['orchestration', 'triage', 'ops', 'queue'], modes: ['cron', 'background'] },
+      { id: 'briefing-table', label: 'Executive Briefing', col: 24, row: 14, keywords: ['review', 'sync', 'meeting', 'approval'], modes: ['conversation', 'background'] },
+      { id: 'prototype-lab', label: 'Prototype Lab', col: 22, row: 19, keywords: ['prototype', 'demo', 'lab', 'test'], modes: ['event', 'background'] },
+      { id: 'chairman-suite', label: 'Chairman Suite', col: 7, row: 6, keywords: ['chairman-suite'], modes: ['conversation'] },
+    ],
     seatAssignments,
     residentAgents: ['friday', 'amanda', 'maren', 'ravi'],
   }
@@ -236,6 +243,13 @@ function buildMarkets(): FloorDefinition {
       { id: 'execution', label: 'Execution Rail', col: 4, row: 16, tone: 'market' },
       { id: 'review', label: 'PnL Review Pod', col: 24, row: 16, tone: 'market' },
     ],
+    activityZones: [
+      { id: 'trading-floor', label: 'Trading Floor', col: 9, row: 7, keywords: ['trade', 'scan', 'equity', 'momentum', 'signal'], modes: ['background', 'cron'] },
+      { id: 'risk-wall', label: 'Macro / Risk Wall', col: 28, row: 7, keywords: ['risk', 'var', 'drawdown', 'breach', 'macro'], modes: ['blocked', 'event'] },
+      { id: 'crypto-pod', label: 'Crypto Pod', col: 9, row: 11, keywords: ['btc', 'eth', 'sol', 'crypto', 'defi'], modes: ['cron', 'event', 'background'] },
+      { id: 'options-pod', label: 'Options Pod', col: 13, row: 11, keywords: ['options', 'wheel', 'call', 'put', 'iv'], modes: ['background', 'event'] },
+      { id: 'pnl-review', label: 'PnL Review', col: 28, row: 18, keywords: ['pnl', 'performance', 'attribution', 'sharpe'], modes: ['conversation', 'background'] },
+    ],
     seatAssignments,
     residentAgents: ['helena'],
   }
@@ -278,6 +292,12 @@ function buildIntel(): FloorDefinition {
       { id: 'signal-bay', label: 'Signal Triage', col: 19, row: 3, tone: 'intel' },
       { id: 'dossier', label: 'Dossier Library', col: 4, row: 16, tone: 'intel' },
       { id: 'planning', label: 'Planning Chamber', col: 19, row: 16, tone: 'intel' },
+    ],
+    activityZones: [
+      { id: 'war-room', label: 'War Room', col: 8, row: 7, keywords: ['war', 'iran', 'conflict', 'geopolitical', 'intel'], modes: ['event', 'conversation'] },
+      { id: 'signal-triage', label: 'Signal Triage', col: 24, row: 7, keywords: ['signal', 'alert', 'watch', 'feed', 'triage'], modes: ['cron', 'background'] },
+      { id: 'dossier-library', label: 'Dossier Library', col: 8, row: 18, keywords: ['research', 'dossier', 'brief', 'summary'], modes: ['background'] },
+      { id: 'planning-chamber', label: 'Planning Chamber', col: 24, row: 18, keywords: ['plan', 'scenario', 'strategy'], modes: ['conversation', 'background'] },
     ],
     seatAssignments,
     residentAgents: ['victoria'],
@@ -338,6 +358,13 @@ function buildEngineeringSystems(): FloorDefinition {
       { id: 'infra-wing', label: 'Network Ops + Server Hall', col: 26, row: 3, tone: 'infra' },
       { id: 'review-deck', label: 'Integration + Computer Testing Deck', col: 4, row: 16, tone: 'engineering' },
     ],
+    activityZones: [
+      { id: 'model-lab', label: 'Model Lab', col: 7, row: 7, keywords: ['model', 'feature', 'pipeline', 'data', 'etl', 'bq'], modes: ['cron', 'background'] },
+      { id: 'release-control', label: 'Release Control', col: 18, row: 7, keywords: ['release', 'deploy', 'build', 'pr', 'ci'], modes: ['event', 'cron'] },
+      { id: 'testing-bay', label: 'Computer Testing Deck', col: 18, row: 18, keywords: ['test', 'qa', 'validation', 'triage', 'fix'], modes: ['background', 'blocked'] },
+      { id: 'network-ops', label: 'Network Ops', col: 29, row: 7, keywords: ['infra', 'health', 'uptime', 'alert', 'server'], modes: ['event', 'blocked'] },
+      { id: 'review-deck', label: 'Review Deck', col: 11, row: 18, keywords: ['review', 'sync', 'architecture'], modes: ['conversation', 'background'] },
+    ],
     seatAssignments,
     residentAgents: ['aisha', 'kai', 'nadia', 'zara'],
   }
@@ -384,6 +411,12 @@ function buildOperations(): FloorDefinition {
       { id: 'studio', label: 'Content Studio', col: 26, row: 3, tone: 'studio' },
       { id: 'review', label: 'Review Lounge', col: 4, row: 16, tone: 'studio' },
     ],
+    activityZones: [
+      { id: 'finance-suite', label: 'Finance Suite', col: 8, row: 7, keywords: ['finance', 'budget', 'cash', 'tax', 'capital'], modes: ['background', 'cron'] },
+      { id: 'coordination-hub', label: 'Coordination Hub', col: 18, row: 7, keywords: ['coordination', 'ops', 'calendar', 'approval'], modes: ['conversation', 'cron'] },
+      { id: 'content-studio', label: 'Content Studio', col: 29, row: 7, keywords: ['content', 'brand', 'campaign', 'studio', 'post'], modes: ['background', 'event'] },
+      { id: 'review-lounge', label: 'Review Lounge', col: 10, row: 18, keywords: ['review', 'strategy', 'brief'], modes: ['conversation', 'background'] },
+    ],
     seatAssignments,
     residentAgents: ['corrine', 'marcus'],
   }
@@ -418,6 +451,11 @@ function buildLobby(): FloorDefinition {
       { id: 'arrival', label: 'Arrival Lobby', col: 4, row: 3, tone: 'neutral' },
       { id: 'showcase', label: 'Showcase Bay', col: 18, row: 3, tone: 'executive' },
       { id: 'demo', label: 'Demo Theatre', col: 4, row: 14, tone: 'neutral' },
+    ],
+    activityZones: [
+      { id: 'arrival-lobby', label: 'Arrival Lobby', col: 8, row: 6, keywords: ['arrival', 'welcome'], modes: ['idle'] },
+      { id: 'showcase-bay', label: 'Showcase Bay', col: 24, row: 6, keywords: ['showcase', 'demo', 'presentation'], modes: ['conversation', 'event'] },
+      { id: 'demo-theatre', label: 'Demo Theatre', col: 16, row: 17, keywords: ['townhall', 'launch'], modes: ['conversation'] },
     ],
     seatAssignments: {},
     residentAgents: [],
@@ -457,6 +495,11 @@ function buildSublevel(): FloorDefinition {
       { id: 'sim', label: 'Simulation Bay', col: 4, row: 3, tone: 'engineering' },
       { id: 'hardware', label: 'Hardware Test Lab', col: 18, row: 3, tone: 'engineering' },
       { id: 'drill', label: 'Crisis Drill Room', col: 18, row: 13, tone: 'infra' },
+    ],
+    activityZones: [
+      { id: 'simulation-bay', label: 'Simulation Bay', col: 8, row: 7, keywords: ['simulation', 'scenario', 'sandbox'], modes: ['background', 'event'] },
+      { id: 'hardware-lab', label: 'Hardware Test Lab', col: 23, row: 7, keywords: ['hardware', 'robotics', 'prototype', 'lab'], modes: ['background', 'event'] },
+      { id: 'crisis-drill', label: 'Crisis Drill Room', col: 23, row: 17, keywords: ['incident', 'drill', 'crisis', 'recovery'], modes: ['blocked', 'event'] },
     ],
     seatAssignments: {},
     residentAgents: [],

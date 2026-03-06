@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { OpsSnapshot, ServerMeta } from '../hooks/useExtensionMessages.js'
-import type { FloorDefinition, WorkMode } from '../hq/types.js'
+import type { FloorDefinition, RenderMode, WorkMode } from '../hq/types.js'
 import { modeColor, modeLabel } from '../hq/workModes.js'
 
 interface AgentSummary {
@@ -44,6 +44,8 @@ interface CommandHudProps {
   onToggleFocusPanelCollapsed?: () => void
   onToggleConsole?: () => void
   onToggleConsoleCollapsed?: () => void
+  renderMode?: RenderMode
+  onToggleRenderMode?: () => void
 }
 
 function actionButtonStyle(accent: string): CSSProperties {
@@ -135,6 +137,8 @@ export function CommandHud({
   onToggleFocusPanelCollapsed,
   onToggleConsole,
   onToggleConsoleCollapsed,
+  renderMode = 'flat',
+  onToggleRenderMode,
 }: CommandHudProps) {
   const publicUrl = serverMeta?.publicUrl || 'https://pixel-office.alcub3.com'
   const localUrl = serverMeta?.localUrl
@@ -190,6 +194,9 @@ export function CommandHud({
             {consoleCollapsed ? 'Expand Console' : 'Collapse Console'}
           </button>
         )}
+        <button type="button" style={actionButtonStyle(renderMode === 'sim' ? '#f6c463' : '#8ca6d4')} onClick={onToggleRenderMode}>
+          View {renderMode === 'sim' ? 'Sim' : 'Flat'}
+        </button>
       </div>
 
       {collapsed ? null : (

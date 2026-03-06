@@ -24,10 +24,11 @@ import { LeaderPods } from './components/LeaderPods.js'
 import { EscalationTrails } from './components/EscalationTrails.js'
 import { AgentCommandConsole } from './components/AgentCommandConsole.js'
 import { SubagentLifecycleBeacons } from './components/SubagentLifecycleBeacons.js'
+import { ActivityZoneMarkers } from './components/ActivityZoneMarkers.js'
 import { pickFocusAgentId } from './components/focusAgent.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
-import type { WorkMode } from './hq/types.js'
+import type { ActivityZone, RenderMode, WorkMode } from './hq/types.js'
 
 const officeStateRef = { current: null as OfficeState | null }
 const editorState = new EditorState()
@@ -72,6 +73,7 @@ interface UiPrefs {
   focusPanelCollapsed: boolean
   consoleEnabled: boolean
   consoleCollapsed: boolean
+  renderMode: RenderMode
 }
 
 const UI_PREFS_KEY = 'alcub3-pixel-office-ui-prefs'
@@ -84,6 +86,7 @@ const DEFAULT_UI_PREFS: UiPrefs = {
   focusPanelCollapsed: false,
   consoleEnabled: true,
   consoleCollapsed: false,
+  renderMode: 'flat',
 }
 
 const MODE_PRIORITY: Record<WorkMode, number> = {
@@ -154,6 +157,35 @@ function loadUiPrefs(): UiPrefs {
   }
 }
 
+function matchesZone(zone: ActivityZone, info: AgentInfo): boolean {
+  if (zone.modes && !zone.modes.includes(info.mode)) return false
+  const haystack = [
+    info.task,
+    info.title,
+    ...(info.activeWorkstreams ?? []),
+    ...(info.supportingAgents?.map((support) => `${support.name} ${support.task}`) ?? []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+
+  if (!zone.keywords || zone.keywords.length === 0) {
+    return true
+  }
+  return zone.keywords.some((keyword) => haystack.includes(keyword))
+}
+
+function pickActivityZone(currentFloor: ReturnType<typeof getFloorById>, info: AgentInfo): ActivityZone | null {
+  const zones = currentFloor.activityZones
+  if (zones.length === 0 || info.mode === 'idle') return null
+
+  const exact = zones.find((zone) => matchesZone(zone, info))
+  if (exact) return exact
+
+  const byMode = zones.find((zone) => !zone.modes || zone.modes.includes(info.mode))
+  return byMode ?? zones[0] ?? null
+}
+
 const actionBarBtnStyle: React.CSSProperties = {
   padding: '4px 10px',
   fontSize: '22px',
@@ -218,8 +250,11 @@ function App() {
   const [sceneTick, setSceneTick] = useState(0)
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
   const handleToggleDebugMode = useCallback(() => setIsDebugMode((prev) => !prev), [])
-  const updateUiPref = useCallback(<K extends keyof UiPrefs>(key: K) => {
+  const updateUiPref = useCallback(<K extends Exclude<keyof UiPrefs, 'renderMode'>>(key: K) => {
     setUiPrefs((prev) => ({ ...prev, [key]: !prev[key] }))
+  }, [])
+  const toggleRenderMode = useCallback(() => {
+    setUiPrefs((prev) => ({ ...prev, renderMode: prev.renderMode === 'flat' ? 'sim' : 'flat' }))
   }, [])
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -227,6 +262,22 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs))
   }, [uiPrefs])
+
+  const worldStyle = useMemo<React.CSSProperties>(() => {
+    if (uiPrefs.renderMode === 'flat') {
+      return {
+        position: 'absolute',
+        inset: 0,
+      }
+    }
+    return {
+      position: 'absolute',
+      inset: 0,
+      transform: 'perspective(1800px) rotateX(56deg) rotateZ(-32deg) scale(0.88)',
+      transformOrigin: '50% 54%',
+      filter: 'drop-shadow(0 32px 40px rgba(0,0,0,0.38)) saturate(1.04)',
+    }
+  }, [uiPrefs.renderMode])
 
   const [editorTickForKeyboard, setEditorTickForKeyboard] = useState(0)
   useEditorKeyboard(
@@ -451,6 +502,18 @@ function App() {
       .sort((left, right) => right.count - left.count)
   }, [handoffTargets])
 
+  const currentZoneAssignments = useMemo(() => {
+    const counts: Record<string, number> = {}
+    visibleAgentIds.forEach((numericId) => {
+      const info = agentInfo[numericId]
+      if (!info) return
+      const zone = pickActivityZone(currentFloor, info)
+      if (!zone) return
+      counts[zone.id] = (counts[zone.id] ?? 0) + 1
+    })
+    return counts
+  }, [visibleAgentIds, agentInfo, currentFloor])
+
   useEffect(() => {
     if (!layoutReady || agentDefs.length === 0) return
 
@@ -469,6 +532,20 @@ function App() {
     )
     setSceneTick((tick) => tick + 1)
   }, [layoutReady, visibleSignature, currentFloor, officeState, agentDefs, visibleAgentIds, editor])
+
+  useEffect(() => {
+    if (!layoutReady) return
+    visibleAgentIds.forEach((numericId) => {
+      const info = agentInfo[numericId]
+      if (!info) return
+      const zone = pickActivityZone(currentFloor, info)
+      if (zone) {
+        officeState.setAgentDestination(numericId, zone.col, zone.row, zone.label)
+      } else {
+        officeState.clearAgentDestination(numericId)
+      }
+    })
+  }, [layoutReady, visibleAgentIds, agentInfo, currentFloor, officeState])
 
   const handleClick = useCallback((agentId: number) => {
     const meta = officeState.subagentMeta.get(agentId)
@@ -573,44 +650,57 @@ function App() {
         onToggleFocusPanelCollapsed={() => updateUiPref('focusPanelCollapsed')}
         onToggleConsole={() => updateUiPref('consoleEnabled')}
         onToggleConsoleCollapsed={() => updateUiPref('consoleCollapsed')}
+        renderMode={uiPrefs.renderMode}
+        onToggleRenderMode={toggleRenderMode}
       />
 
       <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} handoffTargets={handoffTargets} />
 
-      <OfficeCanvas
-        officeState={officeState}
-        onClick={handleClick}
-        isEditMode={editor.isEditMode}
-        editorState={editorState}
-        onEditorTileAction={editor.handleEditorTileAction}
-        onEditorEraseAction={editor.handleEditorEraseAction}
-        onEditorSelectionChange={editor.handleEditorSelectionChange}
-        onDeleteSelected={editor.handleDeleteSelected}
-        onRotateSelected={editor.handleRotateSelected}
-        onDragMove={editor.handleDragMove}
-        editorTick={editor.editorTick}
-        zoom={editor.zoom}
-        onZoomChange={editor.handleZoomChange}
-        panRef={editor.panRef}
-      />
+      <div style={worldStyle}>
+        <OfficeCanvas
+          officeState={officeState}
+          onClick={handleClick}
+          isEditMode={editor.isEditMode}
+          editorState={editorState}
+          onEditorTileAction={editor.handleEditorTileAction}
+          onEditorEraseAction={editor.handleEditorEraseAction}
+          onEditorSelectionChange={editor.handleEditorSelectionChange}
+          onDeleteSelected={editor.handleDeleteSelected}
+          onRotateSelected={editor.handleRotateSelected}
+          onDragMove={editor.handleDragMove}
+          editorTick={editor.editorTick}
+          zoom={editor.zoom}
+          onZoomChange={editor.handleZoomChange}
+          panRef={editor.panRef}
+          interactive={uiPrefs.renderMode === 'flat'}
+        />
 
-      <EscalationTrails
-        officeState={officeState}
-        currentFloor={currentFloor}
-        visibleAgents={visibleAgentIds}
-        workModes={workModes}
-        containerRef={containerRef}
-        zoom={editor.zoom}
-        panRef={editor.panRef}
-      />
-      <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      {uiPrefs.hoverCardsEnabled && (
-        <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      )}
+        <EscalationTrails
+          officeState={officeState}
+          currentFloor={currentFloor}
+          visibleAgents={visibleAgentIds}
+          workModes={workModes}
+          containerRef={containerRef}
+          zoom={editor.zoom}
+          panRef={editor.panRef}
+        />
+        <ActivityZoneMarkers
+          officeState={officeState}
+          zones={currentFloor.activityZones}
+          zoneCounts={currentZoneAssignments}
+          containerRef={containerRef}
+          zoom={editor.zoom}
+          panRef={editor.panRef}
+        />
+        <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        {uiPrefs.renderMode === 'flat' && uiPrefs.hoverCardsEnabled && (
+          <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+        )}
+      </div>
       {uiPrefs.focusPanelEnabled && (
         <LeaderFocusPanel
           officeState={officeState}

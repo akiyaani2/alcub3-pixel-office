@@ -195,4 +195,8 @@ export interface Character {
   matrixEffectSeeds: number[]
   /** Workspace folder name (only set for multi-root workspaces) */
   folderName?: string
+  /** Active routed destination in the sim layer */
+  destinationCol?: number
+  destinationRow?: number
+  destinationLabel?: string
 }

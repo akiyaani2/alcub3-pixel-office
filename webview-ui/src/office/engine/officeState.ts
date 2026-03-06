@@ -378,6 +378,32 @@ export class OfficeState {
     return true
   }
 
+  setAgentDestination(agentId: number, col: number, row: number, label?: string): boolean {
+    const ch = this.characters.get(agentId)
+    if (!ch || ch.isSubagent) return false
+    ch.destinationCol = col
+    ch.destinationRow = row
+    ch.destinationLabel = label
+    if (ch.tileCol === col && ch.tileRow === row) {
+      ch.state = CharacterState.TYPE
+      ch.frame = 0
+      ch.frameTimer = 0
+      return true
+    }
+    return this.walkToTile(agentId, col, row)
+  }
+
+  clearAgentDestination(agentId: number): void {
+    const ch = this.characters.get(agentId)
+    if (!ch) return
+    ch.destinationCol = undefined
+    ch.destinationRow = undefined
+    ch.destinationLabel = undefined
+    if (ch.isActive && ch.seatId) {
+      this.sendToSeat(agentId)
+    }
+  }
+
   /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
   addSubagent(parentAgentId: number, parentToolId: string): number {
     const key = `${parentAgentId}:${parentToolId}`
