@@ -139,6 +139,12 @@ export const AGENTS: AgentDef[] = [
 export type AgentStatus = 'idle' | 'working' | 'waiting' | 'error' | 'offline';
 export type AgentModeHint = 'conversation' | 'cron' | 'event' | 'background' | 'idle' | 'blocked';
 
+export interface SupportAgentActivity {
+  name: string;
+  task: string;
+  kind: Exclude<AgentModeHint, 'background' | 'conversation' | 'idle'>;
+}
+
 export interface AgentState {
   id: string;
   status: AgentStatus;
@@ -147,4 +153,5 @@ export interface AgentState {
   model?: string;
   modeHint?: AgentModeHint;
   activeWorkstreams?: string[];
+  supportingAgents?: SupportAgentActivity[];
 }

@@ -3,7 +3,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { readFile } from 'fs/promises';
 import path from 'path';
-import type { AgentDef, AgentModeHint, AgentState, AgentStatus } from './agents.js';
+import type { AgentDef, AgentModeHint, AgentState, AgentStatus, SupportAgentActivity } from './agents.js';
 import { AGENTS } from './agents.js';
 
 const execAsync = promisify(exec);
@@ -55,6 +55,7 @@ interface WorkstreamActivity {
   label: string;
   kind: Extract<AgentModeHint, 'cron' | 'event' | 'blocked'>;
   updatedAt: number;
+  owner?: string;
 }
 
 let currentStates: AgentState[] = AGENTS.map((a) => ({
@@ -203,10 +204,10 @@ function getAliasDisplayName(agent: AgentDef, alias: string): string | null {
   return leader ? shortLeaderName(leader.name) : null;
 }
 
-function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
+function describeWorkstream(agent: AgentDef, jobName: string): { label: string; owner?: string } {
   const normalized = jobName.replace(/_/g, '-').replace(/^cron:/i, '').trim();
   const parts = normalized.split('-').filter(Boolean);
-  if (parts.length === 0) return 'Scheduled Work';
+  if (parts.length === 0) return { label: 'Scheduled Work' };
 
   let remaining = [...parts];
   const directOwner = getAliasDisplayName(agent, remaining[0]);
@@ -216,9 +217,9 @@ function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
       if (ROLE_PREFIXES.has((remaining[0] ?? '').toLowerCase())) {
         remaining = remaining.slice(1);
       }
-      return normalizeTaskLabel(remaining.join(' '));
+      return { label: normalizeTaskLabel(remaining.join(' ')) };
     }
-    return `${directOwner} · ${normalizeTaskLabel(remaining.slice(1).join(' '))}`;
+    return { owner: directOwner, label: normalizeTaskLabel(remaining.slice(1).join(' ')) };
   }
 
   if (remaining[0].toLowerCase() === agent.id && remaining.length > 1) {
@@ -228,12 +229,17 @@ function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
   if (ROLE_PREFIXES.has((remaining[0] ?? '').toLowerCase()) && remaining.length > 1) {
     const roleOwner = getAliasDisplayName(agent, remaining[1]);
     if (roleOwner) {
-      return `${roleOwner} · ${normalizeTaskLabel(remaining.slice(2).join(' '))}`;
+      return { owner: roleOwner, label: normalizeTaskLabel(remaining.slice(2).join(' ')) };
     }
     remaining = remaining.slice(1);
   }
 
-  return normalizeTaskLabel(remaining.join(' '));
+  return { label: normalizeTaskLabel(remaining.join(' ')) };
+}
+
+function buildWorkstreamLabel(agent: AgentDef, jobName: string): string {
+  const descriptor = describeWorkstream(agent, jobName);
+  return descriptor.owner ? `${descriptor.owner} · ${descriptor.label}` : descriptor.label;
 }
 
 function inferWorkstreamKind(job: CronJob): Extract<AgentModeHint, 'cron' | 'event' | 'blocked'> {
@@ -244,13 +250,32 @@ function inferWorkstreamKind(job: CronJob): Extract<AgentModeHint, 'cron' | 'eve
   return 'cron';
 }
 
+function inferSupportingAgentFromLabel(agent: AgentDef, label: string): { owner?: string; task: string } {
+  const supportNames = [
+    ...(agent.teamMembers ?? []),
+    ...Object.values(agent.teamAliases ?? {}),
+  ].filter((value, index, list) => value && list.indexOf(value) === index);
+
+  for (const supportName of supportNames) {
+    if (label.startsWith(`${supportName} · `)) {
+      return { owner: supportName, task: label.slice(`${supportName} · `.length).trim() };
+    }
+    if (label.startsWith(`${supportName} `)) {
+      return { owner: supportName, task: label.slice(`${supportName} `.length).trim() };
+    }
+  }
+
+  return { task: label };
+}
+
 function deriveCronActivities(agent: AgentDef, jobs: CronJob[]): WorkstreamActivity[] {
   const seen = new Set<string>();
   const activities: WorkstreamActivity[] = [];
 
   for (const job of jobs) {
     if (isIgnorableCronJob(job)) continue;
-    const label = buildWorkstreamLabel(agent, job.name || 'scheduled-job');
+    const descriptor = describeWorkstream(agent, job.name || 'scheduled-job');
+    const label = descriptor.owner ? `${descriptor.owner} · ${descriptor.label}` : descriptor.label;
     const dedupeKey = `${inferWorkstreamKind(job)}:${label}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -258,6 +283,7 @@ function deriveCronActivities(agent: AgentDef, jobs: CronJob[]): WorkstreamActiv
       label,
       kind: inferWorkstreamKind(job),
       updatedAt: job.state?.lastRunAtMs ?? 0,
+      owner: descriptor.owner,
     });
     if (activities.length >= 4) break;
   }
@@ -279,7 +305,7 @@ function deriveSessionWorkstreams(agent: AgentDef, sessions: LoadedSession[]): W
       const pretty = buildWorkstreamLabel(agent, label.replace(/^cron:/i, ''));
       if (!pretty || seen.has(pretty)) continue;
       seen.add(pretty);
-      activities.push({ label: pretty, kind: 'cron', updatedAt });
+      activities.push({ label: pretty, kind: 'cron', updatedAt, owner: describeWorkstream(agent, label.replace(/^cron:/i, '')).owner });
       continue;
     }
 
@@ -388,6 +414,23 @@ function deriveSessionActivity(agent: AgentDef, loaded: LoadedSession | null): D
   };
 }
 
+function buildSupportingAgents(agent: AgentDef, activities: WorkstreamActivity[]): SupportAgentActivity[] {
+  const byName = new Map<string, SupportAgentActivity>();
+  for (const activity of activities) {
+    const derived = activity.owner
+      ? { owner: activity.owner, task: activity.label.replace(new RegExp(`^${activity.owner}\\s*·\\s*`), '') }
+      : inferSupportingAgentFromLabel(agent, activity.label);
+    if (!derived.owner) continue;
+    if (byName.has(derived.owner)) continue;
+    byName.set(derived.owner, {
+      name: derived.owner,
+      task: derived.task,
+      kind: activity.kind,
+    });
+  }
+  return Array.from(byName.values()).slice(0, 4);
+}
+
 function buildState(agent: AgentDef, sessionActivity: DerivedActivity, cronActivities: WorkstreamActivity[]): AgentState {
   const latestWorkstream = cronActivities[0];
   const directConversation = sessionActivity.modeHint === 'conversation' && sessionActivity.status === 'working';
@@ -419,6 +462,7 @@ function buildState(agent: AgentDef, sessionActivity: DerivedActivity, cronActiv
   const collapsedSummary = directConversation && activeWorkstreams.length > 0
     ? `${sessionActivity.currentTask} · ${activeWorkstreams.length} active workstream${activeWorkstreams.length === 1 ? '' : 's'}`
     : primary.currentTask;
+  const supportingAgents = buildSupportingAgents(agent, cronActivities);
 
   return {
     id: agent.id,
@@ -428,6 +472,7 @@ function buildState(agent: AgentDef, sessionActivity: DerivedActivity, cronActiv
     currentTask: collapsedSummary,
     modeHint: primary.modeHint,
     activeWorkstreams,
+    supportingAgents,
   };
 }
 

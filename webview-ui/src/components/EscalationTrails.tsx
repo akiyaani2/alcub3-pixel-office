@@ -81,8 +81,9 @@ export function EscalationTrails({ officeState, currentFloor, visibleAgents, wor
               strokeWidth={2}
               strokeOpacity={0.48}
               strokeDasharray="6 6"
+              className="pixel-office-trail-flow"
             />
-            <circle cx={x2} cy={y2} r={3} fill={stroke} fillOpacity={0.9} />
+            <circle cx={x2} cy={y2} r={3} fill={stroke} fillOpacity={0.9} className="pixel-office-beacon" />
           </g>
         )
       })}

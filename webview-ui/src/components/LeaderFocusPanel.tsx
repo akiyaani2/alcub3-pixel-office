@@ -12,6 +12,7 @@ interface AgentInfo {
   status: string
   mode: WorkMode
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   teamMembers?: string[]
 }
 
@@ -125,6 +126,28 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
                 }}
               >
                 {workstream}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {info.supportingAgents && info.supportingAgents.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 12, color: '#8ca6d4', marginBottom: 6 }}>Active Team</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {info.supportingAgents.slice(0, 4).map((support) => (
+              <div
+                key={`${support.name}:${support.task}`}
+                style={{
+                  fontSize: 12,
+                  color: '#dfe8f7',
+                  background: 'rgba(255,255,255,0.04)',
+                  borderLeft: '2px solid rgba(97,211,255,0.7)',
+                  padding: '4px 6px',
+                }}
+              >
+                {support.name} · {support.task}
               </div>
             ))}
           </div>

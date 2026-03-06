@@ -37,6 +37,7 @@ interface AgentInfo {
   status: string
   mode: WorkMode
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   teamMembers?: string[]
 }
 
@@ -48,6 +49,7 @@ interface AgentSummary {
   mode: WorkMode
   task?: string
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
 }
 
 const MODE_PRIORITY: Record<WorkMode, number> = {
@@ -61,6 +63,33 @@ const MODE_PRIORITY: Record<WorkMode, number> = {
 
 const PENTHOUSE_SURFACE_LIMIT = 6
 const PENTHOUSE_SURFACE_WINDOW_MS = 6 * 60 * 60 * 1000
+
+function inferSupportingAgents(
+  activeWorkstreams: string[] | undefined,
+  teamMembers: string[] | undefined,
+): Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }> {
+  if (!activeWorkstreams || activeWorkstreams.length === 0 || !teamMembers || teamMembers.length === 0) {
+    return []
+  }
+
+  const derived: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }> = []
+  const seen = new Set<string>()
+
+  for (const workstream of activeWorkstreams) {
+    for (const member of teamMembers) {
+      if (workstream.startsWith(`${member} · `) || workstream.startsWith(`${member} `)) {
+        const task = workstream
+          .replace(new RegExp(`^${member}\\s*[· ]\\s*`), '')
+          .trim()
+        if (seen.has(member)) continue
+        seen.add(member)
+        derived.push({ name: member, task, kind: 'cron' })
+      }
+    }
+  }
+
+  return derived
+}
 
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
@@ -170,6 +199,9 @@ function App() {
       const numericId = index + 1
       const state = agentStates.find((candidate) => candidate.id === def.id)
       const mode = deriveWorkMode(state ?? { id: def.id, status: 'idle', model: def.model })
+      const supportingAgents = (state?.supportingAgents && state.supportingAgents.length > 0)
+        ? state.supportingAgents
+        : inferSupportingAgents(state?.activeWorkstreams, def.teamMembers)
       info[numericId] = {
         name: def.name,
         title: def.title,
@@ -178,6 +210,7 @@ function App() {
         status: state?.status ?? 'idle',
         mode,
         activeWorkstreams: state?.activeWorkstreams,
+        supportingAgents,
         teamMembers: def.teamMembers,
       }
     })
@@ -282,6 +315,7 @@ function App() {
         mode: info.mode,
         task: info.task,
         activeWorkstreams: info.activeWorkstreams,
+        supportingAgents: info.supportingAgents,
       })
     })
     return summaries
@@ -311,6 +345,7 @@ function App() {
         mode: info.mode,
         task: info.task,
         activeWorkstreams: info.activeWorkstreams,
+        supportingAgents: info.supportingAgents,
       })
     })
     return summaries.sort((left, right) => {
@@ -403,7 +438,17 @@ function App() {
           0%, 100% { opacity: 1; }
           50% { opacity: 0.3; }
         }
+        @keyframes pixel-office-trail-flow {
+          from { stroke-dashoffset: 0; opacity: 0.28; }
+          to { stroke-dashoffset: -24; opacity: 0.58; }
+        }
+        @keyframes pixel-office-beacon {
+          0%, 100% { transform: scale(1); opacity: 0.9; }
+          50% { transform: scale(1.45); opacity: 0.45; }
+        }
         .pixel-agents-pulse { animation: pixel-agents-pulse ${PULSE_ANIMATION_DURATION_SEC}s ease-in-out infinite; }
+        .pixel-office-trail-flow { animation: pixel-office-trail-flow 1.8s linear infinite; }
+        .pixel-office-beacon { animation: pixel-office-beacon 1.6s ease-in-out infinite; transform-origin: center; }
       `}</style>
 
       <CommandHud

@@ -11,6 +11,7 @@ interface AgentSummary {
   mode: WorkMode
   task?: string
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
 }
 
 interface CommandHudProps {
@@ -63,6 +64,15 @@ function renderAgentCard(agent: AgentSummary, compact = false) {
             {agent.activeWorkstreams.slice(0, compact ? 2 : 3).map((workstream) => (
               <div key={workstream} style={{ fontSize: 11, color: '#dce5f5' }}>
                 • {workstream}
+              </div>
+            ))}
+          </div>
+        )}
+        {agent.supportingAgents && agent.supportingAgents.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 5 }}>
+            {agent.supportingAgents.slice(0, compact ? 1 : 2).map((support) => (
+              <div key={`${support.name}:${support.task}`} style={{ fontSize: 11, color: '#8fd7ff' }}>
+                ↳ {support.name}: {support.task}
               </div>
             ))}
           </div>

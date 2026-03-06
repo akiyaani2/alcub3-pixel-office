@@ -13,6 +13,7 @@ interface AgentInfo {
   status: string
   mode: WorkMode
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   teamMembers?: string[]
 }
 
@@ -77,7 +78,12 @@ export function LeaderPods({ officeState, agentInfo, visibleAgents, containerRef
   const focusInfo = focusId ? agentInfo[focusId] : null
   const character = focusId ? officeState.characters.get(focusId) : null
   const el = containerRef.current
-  if (!el || !focusInfo || !character || !focusInfo.teamMembers || focusInfo.teamMembers.length === 0) return null
+  const podNames = focusInfo?.supportingAgents?.map((support) => support.name)
+    .filter((name, index, list) => list.indexOf(name) === index)
+    .slice(0, 4)
+    ?? focusInfo?.teamMembers?.slice(0, 4)
+    ?? []
+  if (!el || !focusInfo || !character || podNames.length === 0) return null
 
   const rect = el.getBoundingClientRect()
   const dpr = window.devicePixelRatio || 1
@@ -95,7 +101,7 @@ export function LeaderPods({ officeState, agentInfo, visibleAgents, containerRef
 
   return (
     <>
-      {focusInfo.teamMembers.slice(0, 4).map((member, index) => {
+      {podNames.map((member, index) => {
         const offset = OFFSETS[index] ?? OFFSETS[OFFSETS.length - 1]
         return (
           <div

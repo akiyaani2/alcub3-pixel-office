@@ -59,6 +59,11 @@ export interface AgentState {
   model?: string
   modeHint?: 'conversation' | 'cron' | 'event' | 'background' | 'idle' | 'blocked'
   activeWorkstreams?: string[]
+  supportingAgents?: Array<{
+    name: string
+    task: string
+    kind: 'cron' | 'event' | 'blocked'
+  }>
 }
 
 export interface ServerMeta {
