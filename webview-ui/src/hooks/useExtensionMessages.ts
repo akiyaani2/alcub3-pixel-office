@@ -48,6 +48,7 @@ export interface AgentDef {
   zone: string
   model: string
   teamAliases?: Record<string, string>
+  teamMembers?: string[]
 }
 
 export interface AgentState {

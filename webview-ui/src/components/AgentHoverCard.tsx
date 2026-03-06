@@ -13,6 +13,7 @@ interface AgentInfo {
   status: string
   mode: WorkMode
   activeWorkstreams?: string[]
+  teamMembers?: string[]
 }
 
 interface AgentHoverCardProps {
@@ -105,6 +106,14 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
                 {workstream}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+      {info.teamMembers && info.teamMembers.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 12, color: '#8fb0de', marginBottom: 6 }}>Core team</div>
+          <div style={{ fontSize: 12, color: '#dfe8f7', lineHeight: 1.5 }}>
+            {info.teamMembers.slice(0, 6).join(' • ')}
           </div>
         </div>
       )}

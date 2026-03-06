@@ -284,140 +284,62 @@ function buildIntel(): FloorDefinition {
   }
 }
 
-function buildData(): FloorDefinition {
-  const layout = createEmptyLayout(36, 24, { tile: FLOOR_A, color: DATA_CYAN })
-  fillRect(layout, 2, 2, 11, 12, FLOOR_A, DATA_CYAN)
-  fillRect(layout, 14, 2, 10, 12, FLOOR_B, GLASS_STEEL)
-  fillRect(layout, 25, 2, 9, 12, FLOOR_C, CARBON)
-  fillRect(layout, 2, 15, 32, 7, FLOOR_D, NEUTRAL_LIGHT)
-  verticalWall(layout, 13, 2, 13, [7])
-  verticalWall(layout, 24, 2, 13, [7])
-  horizontalWall(layout, 14, 2, 33, [10, 22, 29])
-
-  const seatAssignments: Record<string, string> = {}
-  seatAssignments.aisha = addWorkstation(layout, 'data-aisha', 4, 4)
-  addWorkstation(layout, 'data-factors', 8, 4)
-  addWorkstation(layout, 'data-features', 4, 9)
-  addWorkstation(layout, 'data-attribution', 8, 9)
-  addWorkstation(layout, 'data-ml', 16, 4)
-  addWorkstation(layout, 'data-eval', 20, 4)
-  addWorkstation(layout, 'data-regime', 16, 9)
-  addWorkstation(layout, 'data-quality', 20, 9)
-  addWorkstation(layout, 'data-warehouse', 27, 4)
-  addWorkstation(layout, 'data-observability', 27, 9)
-  addWhiteboard(layout, 'data-models', 4, 1)
-  addWhiteboard(layout, 'data-pipeline', 16, 1)
-  addWhiteboard(layout, 'data-warehouse-wall', 27, 1)
-  addBookshelfWall(layout, 'data', 29, 16, 2)
-  addCooler(layout, 'data', 33, 18)
-  addPlants(layout, 'data', [[3, 17], [12, 17], [33, 21]])
-
-  return {
-    id: 'data-ai',
-    level: '4',
-    title: 'Data + AI Lab',
-    subtitle: 'Pipelines, models, evaluation, experiments, factor research',
-    accent: '#63d9ff',
-    layout: finalize(layout),
-    roomLabels: [
-      { id: 'factor-bench', label: 'Factor Bench', col: 4, row: 3, tone: 'data' },
-      { id: 'model-lab', label: 'Model Lab', col: 15, row: 3, tone: 'data' },
-      { id: 'warehouse', label: 'Warehouse Rail', col: 26, row: 3, tone: 'data' },
-      { id: 'review', label: 'Evaluation Deck', col: 4, row: 16, tone: 'data' },
-    ],
-    seatAssignments,
-    residentAgents: ['aisha'],
-  }
-}
-
-function buildEngineering(): FloorDefinition {
-  const layout = createEmptyLayout(36, 24, { tile: FLOOR_B, color: ENGINEERING_ORANGE })
-  fillRect(layout, 2, 2, 12, 12, FLOOR_B, ENGINEERING_ORANGE)
-  fillRect(layout, 15, 2, 19, 8, FLOOR_A, GLASS_STEEL)
-  fillRect(layout, 15, 11, 19, 11, FLOOR_C, CARBON)
-  fillRect(layout, 2, 15, 12, 7, FLOOR_D, NEUTRAL_LIGHT)
-  verticalWall(layout, 14, 2, 21, [6, 17])
-  horizontalWall(layout, 10, 15, 33, [23, 28])
-
-  const seatAssignments: Record<string, string> = {}
-  seatAssignments.kai = addWorkstation(layout, 'eng-kai', 4, 4)
-  seatAssignments.nadia = addWorkstation(layout, 'eng-nadia', 8, 4)
-  addWorkstation(layout, 'eng-build', 4, 9)
-  addWorkstation(layout, 'eng-integrations', 8, 9)
-  addWorkstation(layout, 'eng-release', 18, 4)
-  addWorkstation(layout, 'eng-test-a', 22, 4)
-  addWorkstation(layout, 'eng-test-b', 26, 4)
-  addWorkstation(layout, 'eng-arch', 18, 13)
-  addWorkstation(layout, 'eng-review', 22, 13)
-  addWorkstation(layout, 'eng-lab', 26, 13)
-  addWorkstation(layout, 'eng-staging', 30, 13)
-  addWhiteboard(layout, 'eng-arch-wall', 18, 1)
-  addWhiteboard(layout, 'eng-release-wall', 23, 10)
-  addWhiteboard(layout, 'eng-test-wall', 28, 10)
-  addBookshelfWall(layout, 'eng', 3, 17, 2)
-  addCooler(layout, 'eng', 12, 19)
-  addPlants(layout, 'eng', [[2, 2], [33, 2], [33, 21]])
-
-  return {
-    id: 'engineering',
-    level: '5',
-    title: 'Engineering + TPM Floor',
-    subtitle: 'Build systems, testing, releases, integration, architecture',
-    accent: '#ffb062',
-    layout: finalize(layout),
-    roomLabels: [
-      { id: 'core-eng', label: 'Core Engineering', col: 4, row: 3, tone: 'engineering' },
-      { id: 'release', label: 'Release Control', col: 18, row: 3, tone: 'engineering' },
-      { id: 'testing', label: 'Computer Testing Room', col: 18, row: 12, tone: 'engineering' },
-      { id: 'integration', label: 'Integration Bench', col: 3, row: 16, tone: 'engineering' },
-    ],
-    seatAssignments,
-    residentAgents: ['kai', 'nadia'],
-  }
-}
-
-function buildInfrastructure(): FloorDefinition {
+function buildEngineeringSystems(): FloorDefinition {
   const layout = createEmptyLayout(36, 24, { tile: FLOOR_A, color: INFRA_VIOLET })
-  fillRect(layout, 2, 2, 13, 19, FLOOR_A, INFRA_VIOLET)
-  fillRect(layout, 16, 2, 18, 8, FLOOR_C, CARBON)
-  fillRect(layout, 16, 11, 18, 10, FLOOR_B, GLASS_STEEL)
-  verticalWall(layout, 15, 2, 21, [6, 14])
-  horizontalWall(layout, 10, 16, 33, [23, 29])
+  fillRect(layout, 2, 2, 10, 12, FLOOR_A, DATA_CYAN)
+  fillRect(layout, 13, 2, 11, 12, FLOOR_B, ENGINEERING_ORANGE)
+  fillRect(layout, 25, 2, 9, 12, FLOOR_C, INFRA_VIOLET)
+  fillRect(layout, 2, 15, 32, 7, FLOOR_D, NEUTRAL_LIGHT)
+  verticalWall(layout, 12, 2, 13, [7])
+  verticalWall(layout, 24, 2, 13, [7])
+  horizontalWall(layout, 14, 2, 33, [9, 18, 28])
 
   const seatAssignments: Record<string, string> = {}
-  seatAssignments.zara = addWorkstation(layout, 'infra-zara', 4, 4)
-  addWorkstation(layout, 'infra-noc', 8, 4)
-  addWorkstation(layout, 'infra-alert', 4, 9)
-  addWorkstation(layout, 'infra-network', 8, 9)
-  addWorkstation(layout, 'infra-vault', 4, 14)
-  addWorkstation(layout, 'infra-incident', 19, 4)
-  addWorkstation(layout, 'infra-cloud', 23, 4)
-  addWorkstation(layout, 'infra-secure', 27, 4)
-  addWorkstation(layout, 'infra-sre', 19, 13)
-  addWorkstation(layout, 'infra-server', 23, 13)
-  addWorkstation(layout, 'infra-edge', 27, 13)
-  addWhiteboard(layout, 'infra-status', 18, 1)
-  addWhiteboard(layout, 'infra-response', 20, 10)
-  addWhiteboard(layout, 'infra-cloud-wall', 27, 10)
-  addBookshelfWall(layout, 'infra-racks', 31, 12, 2, true)
-  addCooler(layout, 'infra', 13, 18)
-  addPlants(layout, 'infra', [[2, 21], [33, 21]])
+  seatAssignments.aisha = addWorkstation(layout, 'systems-aisha', 4, 4)
+  addWorkstation(layout, 'systems-factor', 8, 4)
+  addWorkstation(layout, 'systems-model', 4, 9)
+  addWorkstation(layout, 'systems-quality', 8, 9)
+
+  seatAssignments.kai = addWorkstation(layout, 'systems-kai', 15, 4)
+  seatAssignments.nadia = addWorkstation(layout, 'systems-nadia', 19, 4)
+  addWorkstation(layout, 'systems-release', 15, 9)
+  addWorkstation(layout, 'systems-testing', 19, 9)
+
+  seatAssignments.zara = addWorkstation(layout, 'systems-zara', 27, 4)
+  addWorkstation(layout, 'systems-noc', 30, 4)
+  addWorkstation(layout, 'systems-alerts', 27, 9)
+  addWorkstation(layout, 'systems-server', 30, 9)
+
+  addWorkstation(layout, 'systems-review-a', 4, 17, 'south', false)
+  addWorkstation(layout, 'systems-review-b', 9, 17, 'south', false)
+  addWorkstation(layout, 'systems-review-c', 14, 17, 'south', false)
+  addWorkstation(layout, 'systems-review-d', 19, 17, 'south', false)
+  addWorkstation(layout, 'systems-review-e', 24, 17, 'south', false)
+  addWorkstation(layout, 'systems-review-f', 29, 17, 'south', false)
+
+  addWhiteboard(layout, 'systems-data-wall', 4, 1)
+  addWhiteboard(layout, 'systems-eng-wall', 15, 1)
+  addWhiteboard(layout, 'systems-infra-wall', 27, 1)
+  addWhiteboard(layout, 'systems-review-wall', 16, 14)
+  addBookshelfWall(layout, 'systems-library', 31, 16, 2, true)
+  addCooler(layout, 'systems', 33, 19)
+  addPlants(layout, 'systems', [[2, 2], [12, 2], [24, 2], [33, 2], [2, 21], [33, 21]])
 
   return {
-    id: 'infrastructure',
-    level: '6',
-    title: 'Infrastructure + Security Ops',
-    subtitle: 'NOC, incidents, server health, keys, cloud operations',
-    accent: '#a07cff',
+    id: 'engineering-systems',
+    level: '4',
+    title: 'Engineering Systems Floor',
+    subtitle: 'Data, AI, platform engineering, testing, release control, infra ops',
+    accent: '#8ec8ff',
     layout: finalize(layout),
     roomLabels: [
-      { id: 'noc', label: 'Network Ops', col: 4, row: 3, tone: 'infra' },
-      { id: 'incident', label: 'Incident Response', col: 18, row: 3, tone: 'infra' },
-      { id: 'server', label: 'Server Hall', col: 18, row: 12, tone: 'infra' },
-      { id: 'vault', label: 'Access Vault', col: 4, row: 16, tone: 'infra' },
+      { id: 'data-wing', label: 'Data + AI Wing', col: 4, row: 3, tone: 'data' },
+      { id: 'eng-wing', label: 'Release Control', col: 15, row: 3, tone: 'engineering' },
+      { id: 'infra-wing', label: 'Network Ops + Server Hall', col: 26, row: 3, tone: 'infra' },
+      { id: 'review-deck', label: 'Integration + Computer Testing Deck', col: 4, row: 16, tone: 'engineering' },
     ],
     seatAssignments,
-    residentAgents: ['zara'],
+    residentAgents: ['aisha', 'kai', 'nadia', 'zara'],
   }
 }
 
@@ -451,7 +373,7 @@ function buildOperations(): FloorDefinition {
 
   return {
     id: 'operations',
-    level: '7',
+    level: '5',
     title: 'Finance + Brand + Coordination',
     subtitle: 'Finance suite, content studio, planning, operating cadence',
     accent: '#ff8cb9',
@@ -487,7 +409,7 @@ function buildLobby(): FloorDefinition {
 
   return {
     id: 'lobby',
-    level: '8',
+    level: '6',
     title: 'Arrival Lobby + Showcase',
     subtitle: 'Brand wall, demos, visitor briefings, flagship presentation space',
     accent: '#f0c884',
@@ -545,9 +467,7 @@ export const HQ_FLOORS: FloorDefinition[] = [
   buildPenthouse(),
   buildMarkets(),
   buildIntel(),
-  buildData(),
-  buildEngineering(),
-  buildInfrastructure(),
+  buildEngineeringSystems(),
   buildOperations(),
   buildLobby(),
   buildSublevel(),

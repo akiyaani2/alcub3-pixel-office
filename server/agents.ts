@@ -7,6 +7,7 @@ export interface AgentDef {
   zone: string; // office zone for default placement
   model: string;
   teamAliases?: Record<string, string>;
+  teamMembers?: string[];
 }
 
 export const AGENTS: AgentDef[] = [
@@ -18,6 +19,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'executive-suite',
     model: 'opus-4-6',
     teamAliases: { maren: 'Maren', jude: 'Jude', eli: 'Eli', tomas: 'Tomas', nyx: 'Nyx' },
+    teamMembers: ['Maren', 'Jude', 'Eli', 'Tomas', 'Nyx'],
   },
   {
     id: 'amanda',
@@ -27,6 +29,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'executive-suite',
     model: 'sonnet-4-6',
     teamAliases: { lena: 'Lena', maya: 'Maya', jude: 'Jude' },
+    teamMembers: ['Lena', 'Maya', 'Jude'],
   },
   {
     id: 'maren',
@@ -56,6 +59,7 @@ export const AGENTS: AgentDef[] = [
       marcus: 'Marcus',
       james: 'James',
     },
+    teamMembers: ['Kat Volkov', 'TK Kowalski', 'Liam Mercer', 'Anika Patel', 'Elena Volkov', 'Jordan Vance'],
   },
   {
     id: 'victoria',
@@ -65,6 +69,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'intel-center',
     model: 'sonnet-4-6',
     teamAliases: { yara: 'Yara', soren: 'Soren', tariq: 'Tariq' },
+    teamMembers: ['Yara', 'Soren', 'Tariq'],
   },
   {
     id: 'kai',
@@ -74,6 +79,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'engineering-pod',
     model: 'sonnet-4-6',
     teamAliases: { maya: 'Maya', jordan: 'Jordan', devon: 'Devon', priya: 'Priya' },
+    teamMembers: ['Maya', 'Jordan', 'Devon', 'Priya'],
   },
   {
     id: 'nadia',
@@ -108,6 +114,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'data-lab',
     model: 'sonnet-4-6',
     teamAliases: { zoe: 'Zoe', kenji: 'Kenji', ingrid: 'Ingrid', nadia: 'Nadia' },
+    teamMembers: ['Zoe', 'Kenji', 'Ingrid', 'Nadia'],
   },
   {
     id: 'zara',
@@ -117,6 +124,7 @@ export const AGENTS: AgentDef[] = [
     zone: 'server-room',
     model: 'sonnet-4-6',
     teamAliases: { devon: 'Devon', jordan: 'Jordan', ai: 'AI Runtime' },
+    teamMembers: ['Devon', 'Jordan', 'AI Runtime'],
   },
   {
     id: 'marcus',

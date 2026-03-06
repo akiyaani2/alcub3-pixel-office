@@ -34,6 +34,7 @@ interface AgentInfo {
   status: string
   mode: WorkMode
   activeWorkstreams?: string[]
+  teamMembers?: string[]
 }
 
 interface AgentSummary {
@@ -171,6 +172,7 @@ function App() {
         status: state?.status ?? 'idle',
         mode,
         activeWorkstreams: state?.activeWorkstreams,
+        teamMembers: def.teamMembers,
       }
     })
     return info
