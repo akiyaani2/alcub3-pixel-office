@@ -24,9 +24,19 @@ interface AgentCommandConsoleProps {
   officeState: OfficeState
   agentInfo: Record<number, AgentInfo>
   visibleAgents: number[]
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  onHide?: () => void
 }
 
-export function AgentCommandConsole({ officeState, agentInfo, visibleAgents }: AgentCommandConsoleProps) {
+export function AgentCommandConsole({
+  officeState,
+  agentInfo,
+  visibleAgents,
+  collapsed = false,
+  onToggleCollapse,
+  onHide,
+}: AgentCommandConsoleProps) {
   const focusId = pickFocusAgentId(officeState, agentInfo, visibleAgents)
   const focusInfo = focusId ? agentInfo[focusId] : null
 
@@ -74,6 +84,35 @@ export function AgentCommandConsole({ officeState, agentInfo, visibleAgents }: A
   }, [agentSlug, result])
 
   if (!focusInfo || !agentSlug) return null
+
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        style={{
+          position: 'absolute',
+          right: 352,
+          bottom: 78,
+          zIndex: 61,
+          width: 240,
+          background: 'rgba(7, 11, 19, 0.92)',
+          border: '1px solid rgba(97, 211, 255, 0.45)',
+          boxShadow: '0 14px 32px rgba(0,0,0,0.38)',
+          padding: '10px 12px',
+          backdropFilter: 'blur(14px)',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <div style={{ fontSize: 11, color: '#8ca6d4', letterSpacing: 0.4 }}>Agent Console</div>
+        <div style={{ marginTop: 4, fontSize: 15, color: '#f5f8ff' }}>{focusInfo.name}</div>
+        <div style={{ marginTop: 4, fontSize: 12, color: '#b7c6de' }}>
+          {mode === 'history' ? `${history.length} recent messages` : mode === 'intercom' ? 'Intercom ready' : 'A2A ready'}
+        </div>
+      </button>
+    )
+  }
 
   const handleSend = async () => {
     if (!subject.trim() || !body.trim()) {
@@ -133,7 +172,23 @@ export function AgentCommandConsole({ officeState, agentInfo, visibleAgents }: A
         backdropFilter: 'blur(14px)',
       }}
     >
-      <div style={{ fontSize: 12, color: '#8ca6d4', letterSpacing: 0.4 }}>Agent Console</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ fontSize: 12, color: '#8ca6d4', letterSpacing: 0.4 }}>Agent Console</div>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          style={{ marginLeft: 'auto', fontSize: 11, padding: '4px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', color: '#dfe8f7', cursor: 'pointer' }}
+        >
+          Collapse
+        </button>
+        <button
+          type="button"
+          onClick={onHide}
+          style={{ fontSize: 11, padding: '4px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', color: '#dfe8f7', cursor: 'pointer' }}
+        >
+          Hide
+        </button>
+      </div>
       <div style={{ marginTop: 4, fontSize: 17, color: '#f5f8ff' }}>{focusInfo.name}</div>
       <div style={{ marginTop: 8, display: 'flex', gap: 6 }}>
         {(['intercom', 'a2a', 'history'] as const).map((item) => (

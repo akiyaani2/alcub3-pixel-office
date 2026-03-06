@@ -63,6 +63,29 @@ interface AgentSummary {
   recentTimeoutCount?: number
 }
 
+interface UiPrefs {
+  hudCollapsed: boolean
+  floorRosterCollapsed: boolean
+  workstreamsCollapsed: boolean
+  hoverCardsEnabled: boolean
+  focusPanelEnabled: boolean
+  focusPanelCollapsed: boolean
+  consoleEnabled: boolean
+  consoleCollapsed: boolean
+}
+
+const UI_PREFS_KEY = 'alcub3-pixel-office-ui-prefs'
+const DEFAULT_UI_PREFS: UiPrefs = {
+  hudCollapsed: false,
+  floorRosterCollapsed: false,
+  workstreamsCollapsed: false,
+  hoverCardsEnabled: true,
+  focusPanelEnabled: true,
+  focusPanelCollapsed: false,
+  consoleEnabled: true,
+  consoleCollapsed: false,
+}
+
 const MODE_PRIORITY: Record<WorkMode, number> = {
   blocked: 0,
   conversation: 1,
@@ -117,6 +140,17 @@ function cloneLayout(layout: OfficeLayout): OfficeLayout {
     tiles: [...layout.tiles],
     tileColors: layout.tileColors?.map((color) => (color ? { ...color } : null)),
     furniture: layout.furniture.map((item) => ({ ...item, color: item.color ? { ...item.color } : undefined })),
+  }
+}
+
+function loadUiPrefs(): UiPrefs {
+  if (typeof window === 'undefined') return DEFAULT_UI_PREFS
+  try {
+    const raw = window.localStorage.getItem(UI_PREFS_KEY)
+    if (!raw) return DEFAULT_UI_PREFS
+    return { ...DEFAULT_UI_PREFS, ...(JSON.parse(raw) as Partial<UiPrefs>) }
+  } catch {
+    return DEFAULT_UI_PREFS
   }
 }
 
@@ -182,9 +216,17 @@ function App() {
   const [isDebugMode, setIsDebugMode] = useState(false)
   const [currentFloorId, setCurrentFloorId] = useState(DEFAULT_FLOOR_ID)
   const [sceneTick, setSceneTick] = useState(0)
+  const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs())
   const handleToggleDebugMode = useCallback(() => setIsDebugMode((prev) => !prev), [])
+  const updateUiPref = useCallback(<K extends keyof UiPrefs>(key: K) => {
+    setUiPrefs((prev) => ({ ...prev, [key]: !prev[key] }))
+  }, [])
 
   const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs))
+  }, [uiPrefs])
 
   const [editorTickForKeyboard, setEditorTickForKeyboard] = useState(0)
   useEditorKeyboard(
@@ -515,6 +557,22 @@ function App() {
         serverMeta={serverMeta}
         currentOrigin={window.location.origin}
         opsSnapshot={opsSnapshot}
+        collapsed={uiPrefs.hudCollapsed}
+        floorRosterCollapsed={uiPrefs.floorRosterCollapsed}
+        workstreamsCollapsed={uiPrefs.workstreamsCollapsed}
+        hoverCardsEnabled={uiPrefs.hoverCardsEnabled}
+        focusPanelEnabled={uiPrefs.focusPanelEnabled}
+        focusPanelCollapsed={uiPrefs.focusPanelCollapsed}
+        consoleEnabled={uiPrefs.consoleEnabled}
+        consoleCollapsed={uiPrefs.consoleCollapsed}
+        onToggleCollapsed={() => updateUiPref('hudCollapsed')}
+        onToggleFloorRoster={() => updateUiPref('floorRosterCollapsed')}
+        onToggleWorkstreams={() => updateUiPref('workstreamsCollapsed')}
+        onToggleHoverCards={() => updateUiPref('hoverCardsEnabled')}
+        onToggleFocusPanel={() => updateUiPref('focusPanelEnabled')}
+        onToggleFocusPanelCollapsed={() => updateUiPref('focusPanelCollapsed')}
+        onToggleConsole={() => updateUiPref('consoleEnabled')}
+        onToggleConsoleCollapsed={() => updateUiPref('consoleCollapsed')}
       />
 
       <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} handoffTargets={handoffTargets} />
@@ -550,9 +608,31 @@ function App() {
       <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} handoffTargets={handoffTargetList} />
-      <AgentCommandConsole officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} />
+      {uiPrefs.hoverCardsEnabled && (
+        <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      )}
+      {uiPrefs.focusPanelEnabled && (
+        <LeaderFocusPanel
+          officeState={officeState}
+          agentInfo={agentInfo}
+          visibleAgents={visibleAgentIds}
+          containerRef={containerRef}
+          handoffTargets={handoffTargetList}
+          collapsed={uiPrefs.focusPanelCollapsed}
+          onToggleCollapse={() => updateUiPref('focusPanelCollapsed')}
+          onHide={() => setUiPrefs((prev) => ({ ...prev, focusPanelEnabled: false }))}
+        />
+      )}
+      {uiPrefs.consoleEnabled && (
+        <AgentCommandConsole
+          officeState={officeState}
+          agentInfo={agentInfo}
+          visibleAgents={visibleAgentIds}
+          collapsed={uiPrefs.consoleCollapsed}
+          onToggleCollapse={() => updateUiPref('consoleCollapsed')}
+          onHide={() => setUiPrefs((prev) => ({ ...prev, consoleEnabled: false }))}
+        />
+      )}
 
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
 

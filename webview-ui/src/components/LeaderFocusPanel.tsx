@@ -27,9 +27,21 @@ interface LeaderFocusPanelProps {
   visibleAgents: number[]
   containerRef: RefObject<HTMLDivElement | null>
   handoffTargets?: Array<{ floor: string; count: number }>
+  collapsed?: boolean
+  onToggleCollapse?: () => void
+  onHide?: () => void
 }
 
-export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, containerRef, handoffTargets = [] }: LeaderFocusPanelProps) {
+export function LeaderFocusPanel({
+  officeState,
+  agentInfo,
+  visibleAgents,
+  containerRef,
+  handoffTargets = [],
+  collapsed = false,
+  onToggleCollapse,
+  onHide,
+}: LeaderFocusPanelProps) {
   const [, forceTick] = useState(0)
 
   useEffect(() => {
@@ -51,6 +63,35 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
   const info = agentInfo[activeId]
   if (!info) return null
 
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        style={{
+          position: 'absolute',
+          right: 16,
+          bottom: 78,
+          zIndex: 62,
+          width: 220,
+          background: 'rgba(7, 11, 19, 0.92)',
+          border: `1px solid ${modeColor(info.mode)}`,
+          boxShadow: '0 14px 32px rgba(0,0,0,0.38)',
+          padding: '10px 12px',
+          backdropFilter: 'blur(14px)',
+          cursor: 'pointer',
+          textAlign: 'left',
+        }}
+      >
+        <div style={{ fontSize: 11, color: '#8ca6d4', letterSpacing: 0.4 }}>Focus Panel</div>
+        <div style={{ marginTop: 4, fontSize: 15, color: '#f5f8ff' }}>{info.name}</div>
+        <div style={{ marginTop: 4, fontSize: 12, color: '#b7c6de' }}>
+          {modeLabel(info.mode)} · {info.task || info.title}
+        </div>
+      </button>
+    )
+  }
+
   return (
     <div
       style={{
@@ -66,7 +107,23 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
         backdropFilter: 'blur(14px)',
       }}
     >
-      <div style={{ fontSize: 12, color: '#8ca6d4', letterSpacing: 0.4 }}>Focus Panel</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ fontSize: 12, color: '#8ca6d4', letterSpacing: 0.4 }}>Focus Panel</div>
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          style={{ marginLeft: 'auto', fontSize: 11, padding: '4px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', color: '#dfe8f7', cursor: 'pointer' }}
+        >
+          Collapse
+        </button>
+        <button
+          type="button"
+          onClick={onHide}
+          style={{ fontSize: 11, padding: '4px 6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', color: '#dfe8f7', cursor: 'pointer' }}
+        >
+          Hide
+        </button>
+      </div>
       <div style={{ marginTop: 4, fontSize: 20, color: '#f5f8ff' }}>{info.name}</div>
       <div style={{ fontSize: 14, color: '#b7c6de', marginTop: 2 }}>{info.title}</div>
       <div style={{ fontSize: 13, color: '#7fe1ff', marginTop: 6 }}>{info.division}</div>

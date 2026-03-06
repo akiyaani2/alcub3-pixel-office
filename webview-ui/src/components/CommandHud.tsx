@@ -28,6 +28,22 @@ interface CommandHudProps {
   serverMeta?: ServerMeta
   currentOrigin: string
   opsSnapshot?: OpsSnapshot
+  collapsed?: boolean
+  floorRosterCollapsed?: boolean
+  workstreamsCollapsed?: boolean
+  hoverCardsEnabled?: boolean
+  focusPanelEnabled?: boolean
+  focusPanelCollapsed?: boolean
+  consoleEnabled?: boolean
+  consoleCollapsed?: boolean
+  onToggleCollapsed?: () => void
+  onToggleFloorRoster?: () => void
+  onToggleWorkstreams?: () => void
+  onToggleHoverCards?: () => void
+  onToggleFocusPanel?: () => void
+  onToggleFocusPanelCollapsed?: () => void
+  onToggleConsole?: () => void
+  onToggleConsoleCollapsed?: () => void
 }
 
 function actionButtonStyle(accent: string): CSSProperties {
@@ -103,6 +119,22 @@ export function CommandHud({
   serverMeta,
   currentOrigin,
   opsSnapshot,
+  collapsed = false,
+  floorRosterCollapsed = false,
+  workstreamsCollapsed = false,
+  hoverCardsEnabled = true,
+  focusPanelEnabled = true,
+  focusPanelCollapsed = false,
+  consoleEnabled = true,
+  consoleCollapsed = false,
+  onToggleCollapsed,
+  onToggleFloorRoster,
+  onToggleWorkstreams,
+  onToggleHoverCards,
+  onToggleFocusPanel,
+  onToggleFocusPanelCollapsed,
+  onToggleConsole,
+  onToggleConsoleCollapsed,
 }: CommandHudProps) {
   const publicUrl = serverMeta?.publicUrl || 'https://pixel-office.alcub3.com'
   const localUrl = serverMeta?.localUrl
@@ -134,6 +166,34 @@ export function CommandHud({
           {onlineCount}/{totalAgents} online
         </span>
       </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+        <button type="button" style={actionButtonStyle('#8ca6d4')} onClick={onToggleCollapsed}>
+          {collapsed ? 'Expand HUD' : 'Collapse HUD'}
+        </button>
+        <button type="button" style={actionButtonStyle(hoverCardsEnabled ? '#61d3ff' : '#6d7f9f')} onClick={onToggleHoverCards}>
+          Hover {hoverCardsEnabled ? 'On' : 'Off'}
+        </button>
+        <button type="button" style={actionButtonStyle(focusPanelEnabled ? '#61d3ff' : '#6d7f9f')} onClick={onToggleFocusPanel}>
+          Focus {focusPanelEnabled ? (focusPanelCollapsed ? 'Collapsed' : 'On') : 'Off'}
+        </button>
+        {focusPanelEnabled && (
+          <button type="button" style={actionButtonStyle('#7fe3b2')} onClick={onToggleFocusPanelCollapsed}>
+            {focusPanelCollapsed ? 'Expand Focus' : 'Collapse Focus'}
+          </button>
+        )}
+        <button type="button" style={actionButtonStyle(consoleEnabled ? '#61d3ff' : '#6d7f9f')} onClick={onToggleConsole}>
+          Console {consoleEnabled ? (consoleCollapsed ? 'Collapsed' : 'On') : 'Off'}
+        </button>
+        {consoleEnabled && (
+          <button type="button" style={actionButtonStyle('#7fe3b2')} onClick={onToggleConsoleCollapsed}>
+            {consoleCollapsed ? 'Expand Console' : 'Collapse Console'}
+          </button>
+        )}
+      </div>
+
+      {collapsed ? null : (
+        <>
 
       <div style={{ marginTop: 6, fontSize: 24, color: currentFloor.accent }}>{currentFloor.title}</div>
       <div style={{ marginTop: 4, fontSize: 14, color: 'rgba(217, 229, 248, 0.78)', lineHeight: 1.4 }}>
@@ -191,26 +251,44 @@ export function CommandHud({
       </div>
 
       <div style={{ marginTop: 12, fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2 }}>
-        Current Floor Roster
+        <button
+          type="button"
+          onClick={onToggleFloorRoster}
+          style={{ fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+        >
+          Current Floor Roster {floorRosterCollapsed ? '▸' : '▾'}
+        </button>
       </div>
-      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {floorAgents.length > 0 ? floorAgents.map((agent) => renderAgentCard(agent, true)) : (
-          <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
-            No visible leaders on this floor.
-          </div>
-        )}
-      </div>
+      {!floorRosterCollapsed && (
+        <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {floorAgents.length > 0 ? floorAgents.map((agent) => renderAgentCard(agent, true)) : (
+            <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
+              No visible leaders on this floor.
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ marginTop: 12, fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2 }}>
-        Org-Wide Active Workstreams
+        <button
+          type="button"
+          onClick={onToggleWorkstreams}
+          style={{ fontSize: 13, color: '#8ca6d4', letterSpacing: 0.2, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+        >
+          Org-Wide Active Workstreams {workstreamsCollapsed ? '▸' : '▾'}
+        </button>
       </div>
-      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {activeAgents.length > 0 ? activeAgents.map((agent) => renderAgentCard(agent)) : (
-          <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
-            No active workstreams. Leaders are holding their assigned stations.
-          </div>
-        )}
-      </div>
+      {!workstreamsCollapsed && (
+        <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {activeAgents.length > 0 ? activeAgents.map((agent) => renderAgentCard(agent)) : (
+            <div style={{ padding: '8px 10px', background: 'rgba(255,255,255,0.04)', color: '#a9bad7', fontSize: 13 }}>
+              No active workstreams. Leaders are holding their assigned stations.
+            </div>
+          )}
+        </div>
+      )}
+        </>
+      )}
     </div>
   )
 }

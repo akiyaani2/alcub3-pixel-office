@@ -42,7 +42,7 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
     return () => cancelAnimationFrame(rafId)
   }, [])
 
-  const activeId = officeState.hoveredAgentId ?? officeState.selectedAgentId
+  const activeId = officeState.hoveredAgentId
   if (!activeId) return null
 
   const character = officeState.characters.get(activeId)
