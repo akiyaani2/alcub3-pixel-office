@@ -14,6 +14,7 @@ interface AgentSummary {
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   pendingInboxCount?: number
   recentSubagentCount?: number
+  recentSubagentFailedCount?: number
   recentTimeoutCount?: number
 }
 
@@ -84,6 +85,7 @@ function renderAgentCard(agent: AgentSummary, compact = false) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 5 }}>
           <div style={{ fontSize: 10, color: '#9fb2d0' }}>Inbox {agent.pendingInboxCount ?? 0}</div>
           <div style={{ fontSize: 10, color: '#9fb2d0' }}>Subagents {agent.recentSubagentCount ?? 0}</div>
+          <div style={{ fontSize: 10, color: '#ffb7c0' }}>Failed {agent.recentSubagentFailedCount ?? 0}</div>
           <div style={{ fontSize: 10, color: '#9fb2d0' }}>Timeouts {agent.recentTimeoutCount ?? 0}</div>
         </div>
       </div>

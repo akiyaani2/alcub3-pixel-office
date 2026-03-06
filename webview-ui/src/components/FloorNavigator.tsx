@@ -5,9 +5,10 @@ interface FloorNavigatorProps {
   currentFloorId: string
   onSelectFloor: (floorId: string) => void
   floorStats?: Record<string, { residents: number; active: number }>
+  handoffTargets?: Record<string, number>
 }
 
-export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorStats = {} }: FloorNavigatorProps) {
+export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorStats = {}, handoffTargets = {} }: FloorNavigatorProps) {
   return (
     <div style={{
       position: 'absolute',
@@ -28,6 +29,7 @@ export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorSta
       {floors.map((floor) => {
         const active = floor.id === currentFloorId
         const stats = floorStats[floor.id] || { residents: floor.residentAgents.length, active: 0 }
+        const handoffs = handoffTargets[floor.id] ?? 0
         return (
           <button
             key={floor.id}
@@ -41,8 +43,9 @@ export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorSta
               cursor: 'pointer',
               textAlign: 'left',
               background: active ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.04)',
-              border: active ? `2px solid ${floor.accent}` : '2px solid rgba(255,255,255,0.08)',
+              border: active ? `2px solid ${floor.accent}` : handoffs > 0 ? '2px solid rgba(97,211,255,0.7)' : '2px solid rgba(255,255,255,0.08)',
               color: '#edf4ff',
+              boxShadow: handoffs > 0 ? 'inset 0 0 0 1px rgba(97,211,255,0.18), 0 0 22px rgba(97,211,255,0.15)' : 'none',
             }}
             title={floor.subtitle}
           >
@@ -66,6 +69,7 @@ export function FloorNavigator({ floors, currentFloorId, onSelectFloor, floorSta
               <div style={{ display: 'flex', gap: 8, marginTop: 5, fontSize: 11, color: 'rgba(214, 226, 245, 0.66)' }}>
                 <span>{stats.residents} assigned</span>
                 <span>{stats.active} active</span>
+                {handoffs > 0 && <span style={{ color: '#7fe1ff' }}>{handoffs} inbound</span>}
               </div>
             </div>
           </button>

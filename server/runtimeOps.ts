@@ -13,7 +13,21 @@ const RECENT_WINDOW_MS = 6 * 60 * 60 * 1000;
 export interface AgentOpsMetrics {
   pendingInboxCount: number;
   recentSubagentCount: number;
+  recentSubagentFailedCount: number;
   recentTimeoutCount: number;
+}
+
+export interface IntercomHistoryItem {
+  id: number;
+  threadId: string;
+  fromAgent: string;
+  toAgent: string;
+  status: string;
+  msgType: string;
+  createdAt: string;
+  subject: string;
+  summary: string;
+  body: string;
 }
 
 export interface OpsSnapshot {
@@ -86,6 +100,7 @@ export async function getOpsSnapshot(agentDefs: AgentDef[]): Promise<OpsSnapshot
     byAgent[agent.id] = {
       pendingInboxCount: pendingInbox[agent.id] ?? 0,
       recentSubagentCount: entries.filter(([key, meta]) => key.includes(':subagent:') && Boolean(meta?.updatedAt) && now - (meta?.updatedAt ?? 0) <= RECENT_WINDOW_MS).length,
+      recentSubagentFailedCount: entries.filter(([key, meta]) => key.includes(':subagent:') && Boolean(meta?.abortedLastRun) && Boolean(meta?.updatedAt) && now - (meta?.updatedAt ?? 0) <= RECENT_WINDOW_MS).length,
       recentTimeoutCount: entries.filter(([, meta]) => Boolean(meta?.abortedLastRun) && Boolean(meta?.updatedAt) && now - (meta?.updatedAt ?? 0) <= RECENT_WINDOW_MS).length,
     };
   }
@@ -132,4 +147,38 @@ export async function sendA2ATask(toAgent: string, taskDescription: string, cont
     throw new Error(`A2A request failed: ${response.status}`);
   }
   return await response.json() as { task_id: string; status: string };
+}
+
+export async function getIntercomHistory(agentId: string, limit = 12): Promise<IntercomHistoryItem[]> {
+  try {
+    const script = `
+import json, sqlite3
+conn = sqlite3.connect(${JSON.stringify(INTERCOM_DB_PATH)})
+conn.row_factory = sqlite3.Row
+rows = conn.execute(
+  "SELECT id, thread_id, from_agent, to_agent, status, msg_type, created_at, payload FROM messages WHERE from_agent=? OR to_agent=? ORDER BY id DESC LIMIT ?",
+  (${JSON.stringify(agentId)}, ${JSON.stringify(agentId)}, ${Math.max(1, limit)})
+).fetchall()
+items = []
+for row in rows:
+  payload = json.loads(row["payload"]) if row["payload"] else {}
+  items.append({
+    "id": row["id"],
+    "threadId": row["thread_id"],
+    "fromAgent": row["from_agent"],
+    "toAgent": row["to_agent"],
+    "status": row["status"],
+    "msgType": row["msg_type"],
+    "createdAt": row["created_at"],
+    "subject": payload.get("subject", ""),
+    "summary": payload.get("summary", ""),
+    "body": payload.get("body", ""),
+  })
+print(json.dumps(items))
+`;
+    const { stdout } = await execFileAsync('python3', ['-c', script], { timeout: 5000 });
+    return JSON.parse(stdout || '[]') as IntercomHistoryItem[];
+  } catch {
+    return [];
+  }
 }

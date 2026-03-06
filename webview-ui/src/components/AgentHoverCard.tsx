@@ -16,6 +16,7 @@ interface AgentInfo {
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   pendingInboxCount?: number
   recentSubagentCount?: number
+  recentSubagentFailedCount?: number
   recentTimeoutCount?: number
   teamMembers?: string[]
 }
@@ -95,6 +96,9 @@ export function AgentHoverCard({ officeState, agentInfo, containerRef, zoom, pan
         </span>
         <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
           Subagents {info.recentSubagentCount ?? 0}
+        </span>
+        <span style={{ fontSize: 11, color: '#ffd1d6', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Failed {info.recentSubagentFailedCount ?? 0}
         </span>
         <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
           Timeouts {info.recentTimeoutCount ?? 0}

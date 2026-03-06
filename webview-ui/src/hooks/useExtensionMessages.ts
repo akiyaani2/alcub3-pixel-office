@@ -69,7 +69,21 @@ export interface AgentState {
 export interface AgentOpsMetrics {
   pendingInboxCount: number
   recentSubagentCount: number
+  recentSubagentFailedCount: number
   recentTimeoutCount: number
+}
+
+export interface IntercomHistoryItem {
+  id: number
+  threadId: string
+  fromAgent: string
+  toAgent: string
+  status: string
+  msgType: string
+  createdAt: string
+  subject: string
+  summary: string
+  body: string
 }
 
 export interface OpsSnapshot {

@@ -23,6 +23,8 @@ import { LeaderFocusPanel } from './components/LeaderFocusPanel.js'
 import { LeaderPods } from './components/LeaderPods.js'
 import { EscalationTrails } from './components/EscalationTrails.js'
 import { AgentCommandConsole } from './components/AgentCommandConsole.js'
+import { SubagentLifecycleBeacons } from './components/SubagentLifecycleBeacons.js'
+import { pickFocusAgentId } from './components/focusAgent.js'
 import { DEFAULT_FLOOR_ID, getFloorById, HQ_FLOORS } from './hq/floors.js'
 import { deriveWorkMode } from './hq/workModes.js'
 import type { WorkMode } from './hq/types.js'
@@ -41,6 +43,7 @@ interface AgentInfo {
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   pendingInboxCount?: number
   recentSubagentCount?: number
+  recentSubagentFailedCount?: number
   recentTimeoutCount?: number
   teamMembers?: string[]
 }
@@ -56,6 +59,7 @@ interface AgentSummary {
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   pendingInboxCount?: number
   recentSubagentCount?: number
+  recentSubagentFailedCount?: number
   recentTimeoutCount?: number
 }
 
@@ -222,6 +226,7 @@ function App() {
         supportingAgents,
         pendingInboxCount: ops?.pendingInboxCount ?? 0,
         recentSubagentCount: ops?.recentSubagentCount ?? 0,
+        recentSubagentFailedCount: ops?.recentSubagentFailedCount ?? 0,
         recentTimeoutCount: ops?.recentTimeoutCount ?? 0,
         teamMembers: def.teamMembers,
       }
@@ -330,6 +335,7 @@ function App() {
         supportingAgents: info.supportingAgents,
         pendingInboxCount: info.pendingInboxCount,
         recentSubagentCount: info.recentSubagentCount,
+        recentSubagentFailedCount: info.recentSubagentFailedCount,
         recentTimeoutCount: info.recentTimeoutCount,
       })
     })
@@ -363,6 +369,7 @@ function App() {
         supportingAgents: info.supportingAgents,
         pendingInboxCount: info.pendingInboxCount,
         recentSubagentCount: info.recentSubagentCount,
+        recentSubagentFailedCount: info.recentSubagentFailedCount,
         recentTimeoutCount: info.recentTimeoutCount,
       })
     })
@@ -372,6 +379,35 @@ function App() {
       return left.name.localeCompare(right.name)
     })
   }, [visibleAgentIds, agentDefs, agentInfo])
+
+  const focusAgentId = useMemo(
+    () => pickFocusAgentId(officeState, agentInfo, visibleAgentIds),
+    [officeState, agentInfo, visibleAgentIds],
+  )
+
+  const handoffTargets = useMemo(() => {
+    if (!focusAgentId) return {}
+    const info = agentInfo[focusAgentId]
+    if (!info?.supportingAgents || info.supportingAgents.length === 0) return {}
+    const counts: Record<string, number> = {}
+    for (const support of info.supportingAgents) {
+      const def = agentDefs.find((candidate) => {
+        if (candidate.name === support.name) return true
+        return (candidate.teamMembers ?? []).includes(support.name)
+      })
+      if (!def) continue
+      const floor = HQ_FLOORS.find((candidate) => candidate.residentAgents.includes(def.id))
+      if (!floor || floor.id === currentFloor.id) continue
+      counts[floor.id] = (counts[floor.id] ?? 0) + 1
+    }
+    return counts
+  }, [focusAgentId, agentInfo, agentDefs, currentFloor.id])
+
+  const handoffTargetList = useMemo(() => {
+    return Object.entries(handoffTargets)
+      .map(([floorId, count]) => ({ floor: getFloorById(floorId).title, count }))
+      .sort((left, right) => right.count - left.count)
+  }, [handoffTargets])
 
   useEffect(() => {
     if (!layoutReady || agentDefs.length === 0) return
@@ -481,7 +517,7 @@ function App() {
         opsSnapshot={opsSnapshot}
       />
 
-      <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} />
+      <FloorNavigator floors={HQ_FLOORS} currentFloorId={currentFloorId} onSelectFloor={setCurrentFloorId} floorStats={floorStats} handoffTargets={handoffTargets} />
 
       <OfficeCanvas
         officeState={officeState}
@@ -511,10 +547,11 @@ function App() {
       />
       <RoomLabels officeState={officeState} roomLabels={currentFloor.roomLabels} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <LeaderPods officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
+      <SubagentLifecycleBeacons officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentModeBadges officeState={officeState} visibleAgents={visibleAgentIds} workModes={workModes} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentLabels officeState={officeState} visibleAgents={visibleAgentIds} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
       <AgentHoverCard officeState={officeState} agentInfo={agentInfo} containerRef={containerRef} zoom={editor.zoom} panRef={editor.panRef} />
-      <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} />
+      <LeaderFocusPanel officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} containerRef={containerRef} handoffTargets={handoffTargetList} />
       <AgentCommandConsole officeState={officeState} agentInfo={agentInfo} visibleAgents={visibleAgentIds} />
 
       <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />

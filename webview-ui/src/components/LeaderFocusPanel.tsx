@@ -16,6 +16,7 @@ interface AgentInfo {
   supportingAgents?: Array<{ name: string; task: string; kind: 'cron' | 'event' | 'blocked' }>
   pendingInboxCount?: number
   recentSubagentCount?: number
+  recentSubagentFailedCount?: number
   recentTimeoutCount?: number
   teamMembers?: string[]
 }
@@ -25,9 +26,10 @@ interface LeaderFocusPanelProps {
   agentInfo: Record<number, AgentInfo>
   visibleAgents: number[]
   containerRef: RefObject<HTMLDivElement | null>
+  handoffTargets?: Array<{ floor: string; count: number }>
 }
 
-export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, containerRef }: LeaderFocusPanelProps) {
+export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, containerRef, handoffTargets = [] }: LeaderFocusPanelProps) {
   const [, forceTick] = useState(0)
 
   useEffect(() => {
@@ -89,6 +91,9 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
         <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
           Subagents {info.recentSubagentCount ?? 0}
         </span>
+        <span style={{ fontSize: 11, color: '#ffd1d6', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
+          Failed {info.recentSubagentFailedCount ?? 0}
+        </span>
         <span style={{ fontSize: 11, color: '#dce7f7', background: 'rgba(255,255,255,0.05)', padding: '3px 6px' }}>
           Timeouts {info.recentTimeoutCount ?? 0}
         </span>
@@ -136,6 +141,28 @@ export function LeaderFocusPanel({ officeState, agentInfo, visibleAgents, contai
                 }}
               >
                 {support.name} · {support.task}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {handoffTargets.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 12, color: '#8ca6d4', marginBottom: 6 }}>Cross-Floor Handoffs</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {handoffTargets.map((handoff) => (
+              <div
+                key={handoff.floor}
+                style={{
+                  fontSize: 12,
+                  color: '#dfe8f7',
+                  background: 'rgba(255,255,255,0.04)',
+                  borderLeft: '2px solid rgba(97,211,255,0.7)',
+                  padding: '4px 6px',
+                }}
+              >
+                {handoff.floor} · {handoff.count} handoff{handoff.count === 1 ? '' : 's'}
               </div>
             ))}
           </div>
