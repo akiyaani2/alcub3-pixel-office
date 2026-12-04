@@ -22,7 +22,7 @@ metadata:
 ## 1. Intent (Read First)
 - **Aaron's outcome:** Accurate real-time visual telemetry showing canonical HoldCo leaders (`F.R.I.D.A.Y.`, `Corrine Park`, `Ravi Anand`, `Kai Nakamura`, `Zara Okonkwo`, `Dr. Aisha Okafor`, `Victoria Chang`, `Marcus Chen`, `Amanda Torres`) working in real time—without crashing when OpenClaw is absent.
 - **Great looks like:** Resilient file/event polling with clean backpressure, exact tool-to-animation mapping (`STATUS_TO_TOOL`), and zero retired ghost seats.
-- **Aaron should never have to catch:** Crashes when `~/.openclaw/` does not exist, stale leader names (`David Martinez`, `Christopher Sterling`, `Jordan Vale`), or unbounded memory growth from JSONL transcript tails.
+- **Aaron should never have to catch:** Crashes when `~/.openclaw/` does not exist, legacy pre-alignment persona aliases or retired ghost seats, or unbounded memory growth from JSONL transcript tails.
 - **Done when:** `server/` builds cleanly (`npm run build:server`) and telemetry readers handle missing/partial logs gracefully.
 
 ## 2. Experience Archetype & Mental Models
