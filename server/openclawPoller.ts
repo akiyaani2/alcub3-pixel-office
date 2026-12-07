@@ -5,6 +5,7 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import type { AgentDef, AgentModeHint, AgentState, AgentStatus, SupportAgentActivity } from './agents.js';
 import { AGENTS } from './agents.js';
+import { resolveSafeAgentPath } from './runtimeOps.js';
 
 const execAsync = promisify(exec);
 const POLL_INTERVAL = 5000;
@@ -104,7 +105,12 @@ function sessionPriority(now: number, key: string, meta: SessionMeta): number {
 }
 
 async function loadSessions(agentId: string): Promise<LoadedSession[]> {
-  const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
+  let filePath: string;
+  try {
+    filePath = resolveSafeAgentPath(agentId, 'sessions', 'sessions.json');
+  } catch {
+    return [];
+  }
   const sessions = await readJson<Record<string, SessionMeta>>(filePath);
   if (!sessions) return [];
 

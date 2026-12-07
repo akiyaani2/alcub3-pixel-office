@@ -6,15 +6,31 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { AGENTS } from './agents.js';
 import { startPolling, getStates, onStateChange } from './openclawPoller.js';
-import { getAgentSessionMirrors, getIntercomHistory, getLiveSessionSnapshot, getOpsSnapshot, sendA2ATask, sendIntercomMessage } from './runtimeOps.js';
+import { getAgentSessionMirrors, getIntercomHistory, getLiveSessionSnapshot, getOpsSnapshot, isValidAgentId, sendA2ATask, sendIntercomMessage } from './runtimeOps.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3456', 10);
+const HOST = process.env.PIXEL_OFFICE_HOST || process.env.HOST || '127.0.0.1';
+const AUTH_TOKEN = process.env.PIXEL_OFFICE_AUTH_TOKEN?.trim() || '';
 const PUBLIC_URL = process.env.PIXEL_OFFICE_PUBLIC_URL || 'https://pixel-office.alcub3.com';
 const WS_PUBLIC_URL = `${PUBLIC_URL.replace(/^http/, 'ws')}/ws`;
 
 const app = express();
 app.use(express.json());
+
+function isAuthorizedRequest(authHeader: string | undefined): boolean {
+  if (!AUTH_TOKEN) return true;
+  return authHeader === `Bearer ${AUTH_TOKEN}`;
+}
+
+app.use('/api', (req, res, next) => {
+  if (!isAuthorizedRequest(req.headers.authorization)) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+  next();
+});
+
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -59,6 +75,10 @@ app.get('/api/intercom/history', async (req, res) => {
     res.status(400).json({ error: 'agent query param is required' });
     return;
   }
+  if (!isValidAgentId(agentId)) {
+    res.status(400).json({ error: 'invalid agent id' });
+    return;
+  }
   try {
     const history = await getIntercomHistory(agentId, limit);
     res.json({ agentId, history });
@@ -75,6 +95,10 @@ app.get('/api/agent/transcript', async (req, res) => {
     res.status(400).json({ error: 'agent query param is required' });
     return;
   }
+  if (!isValidAgentId(agentId)) {
+    res.status(400).json({ error: 'invalid agent id' });
+    return;
+  }
   try {
     const sessions = await getAgentSessionMirrors(agentId, limit);
     res.json({ agentId, sessions });
@@ -87,6 +111,10 @@ app.get('/api/agent/live', async (req, res) => {
   const agentId = typeof req.query.agent === 'string' ? req.query.agent.trim() : '';
   if (!agentId) {
     res.status(400).json({ error: 'agent query param is required' });
+    return;
+  }
+  if (!isValidAgentId(agentId)) {
+    res.status(400).json({ error: 'invalid agent id' });
     return;
   }
   try {
@@ -103,6 +131,10 @@ app.post('/api/intercom/send', async (req, res) => {
     res.status(400).json({ error: 'toAgent, subject, and summary are required' });
     return;
   }
+  if (!isValidAgentId(String(toAgent))) {
+    res.status(400).json({ error: 'invalid toAgent id' });
+    return;
+  }
   try {
     const result = await sendIntercomMessage(String(toAgent), String(subject), String(summary), String(body ?? ''), String(priority ?? 'normal'));
     res.status(201).json({ ok: true, ...result });
@@ -117,6 +149,10 @@ app.post('/api/a2a/task', async (req, res) => {
     res.status(400).json({ error: 'toAgent and taskDescription are required' });
     return;
   }
+  if (!isValidAgentId(String(toAgent))) {
+    res.status(400).json({ error: 'invalid toAgent id' });
+    return;
+  }
   try {
     const result = await sendA2ATask(String(toAgent), String(taskDescription), String(context ?? ''), String(priority ?? 'normal'));
     res.status(201).json({ ok: true, ...result });
@@ -126,7 +162,11 @@ app.post('/api/a2a/task', async (req, res) => {
 });
 
 // WebSocket: push state updates to connected clients
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req) => {
+  if (!isAuthorizedRequest(req.headers.authorization)) {
+    ws.close(1008, 'unauthorized');
+    return;
+  }
   // Send current state immediately
   ws.send(JSON.stringify({ type: 'state', agents: getStates(), defs: AGENTS }));
 
@@ -146,11 +186,11 @@ app.get('/{*splat}', (_req, res) => {
 
 // Start
 startPolling();
-server.listen(PORT, () => {
-  console.log(`\n🏢 ALCUB3 Pixel Office running at http://localhost:${PORT}\n`);
+server.listen(PORT, HOST, () => {
+  console.log(`\n🏢 ALCUB3 Pixel Office running at http://${HOST}:${PORT}\n`);
   console.log(`   Public URL: ${PUBLIC_URL}`);
   console.log(`   ${AGENTS.length} agents configured`);
-  console.log(`   Local WebSocket: ws://localhost:${PORT}/ws`);
+  console.log(`   Local WebSocket: ws://${HOST}:${PORT}/ws`);
   console.log(`   Public WebSocket: ${WS_PUBLIC_URL}`);
   console.log(`   Polling OpenClaw gateway every 5s\n`);
 });
