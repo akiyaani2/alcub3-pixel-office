@@ -2,13 +2,47 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { readFile } from 'fs/promises';
 import path from 'path';
-import type { AgentDef } from './agents.js';
+import { AGENTS, type AgentDef } from './agents.js';
 
 const execFileAsync = promisify(execFile);
 const WORKSPACE_ROOT = path.resolve(process.cwd(), '..');
+const AGENTS_BASE_DIR = path.resolve(WORKSPACE_ROOT, 'agents');
 const INTERCOM_DB_PATH = path.join(WORKSPACE_ROOT, 'data', 'intercom.db');
 const A2A_HEALTH_URL = 'http://localhost:18790/a2a/v1/health';
 const RECENT_WINDOW_MS = 6 * 60 * 60 * 1000;
+const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const ALLOWED_AGENT_IDS = new Set(AGENTS.map((a) => a.id));
+
+export function isValidAgentId(agentId: string): boolean {
+  return typeof agentId === 'string' && AGENT_ID_RE.test(agentId) && ALLOWED_AGENT_IDS.has(agentId);
+}
+
+export function resolveSafeAgentPath(agentId: string, ...segments: string[]): string {
+  if (!isValidAgentId(agentId)) {
+    throw new Error(`Invalid agentId: ${agentId}`);
+  }
+  const agentRoot = path.resolve(AGENTS_BASE_DIR, agentId);
+  if (!agentRoot.startsWith(AGENTS_BASE_DIR + path.sep)) {
+    throw new Error('Path traversal rejected');
+  }
+  const resolved = path.resolve(agentRoot, ...segments);
+  if (resolved !== agentRoot && !resolved.startsWith(agentRoot + path.sep)) {
+    throw new Error('Path traversal rejected');
+  }
+  return resolved;
+}
+
+export function resolveSafeSessionFile(agentId: string, sessionFile: string): string | null {
+  if (!isValidAgentId(agentId) || typeof sessionFile !== 'string' || !sessionFile.trim()) {
+    return null;
+  }
+  const sessionsDir = resolveSafeAgentPath(agentId, 'sessions');
+  const resolved = path.resolve(sessionsDir, sessionFile);
+  if (!resolved.startsWith(sessionsDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
 
 export interface AgentOpsMetrics {
   pendingInboxCount: number;
@@ -87,7 +121,7 @@ print(json.dumps({row["to_agent"]: row["c"] for row in rows}))
 
 async function readSessions(agentId: string): Promise<Record<string, { updatedAt?: number; abortedLastRun?: boolean | null }> | null> {
   try {
-    const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
+    const filePath = resolveSafeAgentPath(agentId, 'sessions', 'sessions.json');
     const raw = await readFile(filePath, 'utf8');
     return JSON.parse(raw) as Record<string, { updatedAt?: number; abortedLastRun?: boolean | null }>;
   } catch {
@@ -107,7 +141,7 @@ interface StoredSessionMeta {
 
 async function readSessionIndex(agentId: string): Promise<Record<string, StoredSessionMeta>> {
   try {
-    const filePath = path.join(WORKSPACE_ROOT, 'agents', agentId, 'sessions', 'sessions.json');
+    const filePath = resolveSafeAgentPath(agentId, 'sessions', 'sessions.json');
     const raw = await readFile(filePath, 'utf8');
     return JSON.parse(raw) as Record<string, StoredSessionMeta>;
   } catch {
@@ -237,6 +271,9 @@ export async function getOpsSnapshot(agentDefs: AgentDef[]): Promise<OpsSnapshot
 }
 
 export async function sendIntercomMessage(toAgent: string, subject: string, summary: string, body = '', priority = 'normal'): Promise<{ id: number }> {
+  if (!isValidAgentId(toAgent)) {
+    throw new Error(`Invalid target agent: ${toAgent}`);
+  }
   const script = `
 import json, sys
 sys.path.insert(0, ${JSON.stringify(WORKSPACE_ROOT)})
@@ -256,6 +293,9 @@ print(json.dumps({"id": msg_id}))
 }
 
 export async function sendA2ATask(toAgent: string, taskDescription: string, context = '', priority = 'normal'): Promise<{ task_id: string; status: string }> {
+  if (!isValidAgentId(toAgent)) {
+    throw new Error(`Invalid target agent: ${toAgent}`);
+  }
   const response = await fetch('http://localhost:18790/a2a/v1/tasks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -274,6 +314,9 @@ export async function sendA2ATask(toAgent: string, taskDescription: string, cont
 }
 
 export async function getIntercomHistory(agentId: string, limit = 12): Promise<IntercomHistoryItem[]> {
+  if (!isValidAgentId(agentId)) {
+    return [];
+  }
   try {
     const script = `
 import json, sqlite3
@@ -308,6 +351,9 @@ print(json.dumps(items))
 }
 
 export async function getAgentSessionMirrors(agentId: string, limit = 3): Promise<AgentSessionMirror[]> {
+  if (!isValidAgentId(agentId)) {
+    return [];
+  }
   const sessions = await readSessionIndex(agentId);
   const candidates = Object.entries(sessions)
     .filter(([key, meta]) => isRelevantSession(meta, key))
@@ -316,7 +362,8 @@ export async function getAgentSessionMirrors(agentId: string, limit = 3): Promis
 
   const mirrors: AgentSessionMirror[] = [];
   for (const [sessionKey, meta] of candidates) {
-    const transcript = meta.sessionFile ? await readTranscriptFromJsonl(meta.sessionFile, 30) : [];
+    const safeFile = meta.sessionFile ? resolveSafeSessionFile(agentId, meta.sessionFile) : null;
+    const transcript = safeFile ? await readTranscriptFromJsonl(safeFile, 30) : [];
     mirrors.push({
       sessionKey,
       provider: meta.origin?.provider ?? meta.deliveryContext?.channel ?? 'session',
@@ -324,7 +371,7 @@ export async function getAgentSessionMirrors(agentId: string, limit = 3): Promis
       chatType: meta.chatType ?? meta.origin?.chatType ?? 'direct',
       label: meta.label ?? meta.origin?.label ?? sessionKey,
       updatedAt: meta.updatedAt ? new Date(meta.updatedAt).toISOString() : undefined,
-      sessionFile: meta.sessionFile,
+      sessionFile: safeFile,
       transcript,
     });
   }
@@ -333,6 +380,9 @@ export async function getAgentSessionMirrors(agentId: string, limit = 3): Promis
 }
 
 export async function getLiveSessionSnapshot(agentId: string): Promise<LiveSessionSnapshot | null> {
+  if (!isValidAgentId(agentId)) {
+    return null;
+  }
   const sessions = await readSessionIndex(agentId);
   const candidate = Object.entries(sessions)
     .filter(([key, meta]) => isRelevantSession(meta, key))
@@ -342,7 +392,9 @@ export async function getLiveSessionSnapshot(agentId: string): Promise<LiveSessi
 
   const [sessionKey, meta] = candidate;
   if (!meta.sessionFile) return null;
-  const latest = await latestLiveMessage(meta.sessionFile);
+  const safeFile = resolveSafeSessionFile(agentId, meta.sessionFile);
+  if (!safeFile) return null;
+  const latest = await latestLiveMessage(safeFile);
   const updatedAt = meta.updatedAt ? new Date(meta.updatedAt).toISOString() : undefined;
   return {
     agentId,
