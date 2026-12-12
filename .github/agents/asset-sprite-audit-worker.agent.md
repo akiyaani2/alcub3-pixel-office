@@ -2,7 +2,7 @@
 name: "Asset & Sprite Audit Worker"
 description: "Hidden L6 worker auditing tileset metadata, character sprite sheets, and local path/CORS boundary hygiene."
 target: github-copilot
-model: mai-code-2-flash
+model: mai-code-2
 tools: ["read", "search", "execute"]
 user-invocable: false
 metadata:
@@ -13,7 +13,7 @@ metadata:
   domain: "alcub3-pixel-office"
   reports_to: "takumi-sato-pixel-office"
   version: "2.1"
-  last_reviewed: "2026-12-04"
+  last_reviewed: "2026-12-12"
 ---
 
 # Asset & Sprite Audit Worker (`L6` Hidden Playbook Worker)
