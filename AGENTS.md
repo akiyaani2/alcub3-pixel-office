@@ -10,7 +10,7 @@
 ## Agent Roster (`.github/agents/` — `1` Consolidated `L8` Core Picker + `2` Hidden `L6` Workers)
 - **Core Picker (`user-invocable: true`, 2-file `.github/agent-resources/profiles/`):**
   - `takumi-sato-pixel-office` (`L8` Staff Engineer — Telemetry Bridge, Canvas FSM, VS Code Extension & Path/Localhost Security)
-- **Hidden Playbook Workers (`user-invocable: false`, `mai-code-2-flash`):** `webview-build-worker`, `asset-sprite-audit-worker`.
+- **Hidden Playbook Workers (`user-invocable: false`, `mai-code-2`):** `webview-build-worker`, `asset-sprite-audit-worker`.
 
 ## Guardrails
 - Preserve active `fix/neris-localhost-and-path-traversal` worktree untouched.
