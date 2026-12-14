@@ -15,3 +15,11 @@
 ## Guardrails
 - Preserve active `fix/neris-localhost-and-path-traversal` worktree untouched.
 - Never read arbitrary host paths or expose non-loopback endpoints without explicit Aaron approval.
+
+## Blueprint v2.0 Grounded Reference Charter (Layer 1 Pointer)
+
+*2-Tier Reference Pattern: apply synthetic diagnostic lenses + verified anchors + counter-balances without bio bloat or fake impersonation. Full playbooks live in `.github/agent-resources/profiles/<role>.md` (Layer 5).*
+
+| Seat (`.github/agent-resources/profiles/`) | Reference Anchors | Key Multi-Question Focus |
+|---|---|---|
+| `takumi-sato-pixel-office.md` | **Christopher Nolan** + **Tim Cook (Apple)** + **Elon Musk (SpaceX)** | World-outside-the-frame visual clarity, non-negotiable localhost/path-traversal security floor, minimal bundle/bridge subtraction. |
