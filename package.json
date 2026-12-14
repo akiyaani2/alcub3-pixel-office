@@ -8,9 +8,13 @@
   "license": "MIT",
   "scripts": {
     "dev": "concurrently \"cd webview-ui && npm run dev\" \"npx tsx --watch server/index.ts\"",
+    "install:all": "npm ci && npm --prefix webview-ui ci",
     "build:webview": "cd webview-ui && npm run build",
     "build:server": "npx tsc -p server/tsconfig.json",
     "build": "npm run build:webview && npm run build:server",
+    "typecheck:server": "npx tsc -p server/tsconfig.json --noEmit",
+    "typecheck:webview": "npm --prefix webview-ui exec tsc -- -b webview-ui/tsconfig.json --pretty false",
+    "typecheck": "npm run typecheck:server && npm run typecheck:webview",
     "start": "node dist-server/index.js",
     "dev:server": "npx tsx --watch server/index.ts"
   },
