@@ -2,7 +2,7 @@
 name: "Asset & Sprite Audit Worker"
 description: "Hidden L6 worker auditing tileset metadata, character sprite sheets, and local path/CORS boundary hygiene."
 target: github-copilot
-model: mai-code-2
+model: gemini-4-hydrogen
 tools: ["read", "search", "execute"]
 user-invocable: false
 metadata:

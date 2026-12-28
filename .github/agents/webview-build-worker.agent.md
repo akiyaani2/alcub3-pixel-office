@@ -2,7 +2,7 @@
 name: "Webview Build Worker"
 description: "Hidden L6 worker running static lint/typecheck/esbuild verification on alcub3-pixel-office without opening servers or modifying assets."
 target: github-copilot
-model: mai-code-2
+model: mai-code-2.1
 tools: ["read", "search", "execute"]
 user-invocable: false
 metadata:
