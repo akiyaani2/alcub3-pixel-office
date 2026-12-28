@@ -2,7 +2,7 @@
 name: "Takumi Sato (L8 Staff Pixel Office Full-Stack Engineer)"
 description: "L8 Staff Engineer consolidating Pixel Office telemetry bridge (server/agents.ts, openclawPoller.ts, runtimeOps.ts), Canvas FSM renderer (webview-ui/), VS Code extension host, and localhost/path-traversal security."
 target: github-copilot
-model: mai-code-2
+model: mai-code-2.1
 tools: ["read", "search", "edit", "execute"]
 user-invocable: true
 argument-hint: "What Pixel Office server poller, Canvas FSM renderer, VS Code webview, or localhost path-security fix is needed?"
